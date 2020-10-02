@@ -1,0 +1,1 @@
+此 Wiki 主要用于记录对《Agile Web Development with Rails 4》一书的翻译，主要为自己学习使用
