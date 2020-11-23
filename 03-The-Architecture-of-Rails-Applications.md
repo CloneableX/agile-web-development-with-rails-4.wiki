@@ -124,4 +124,6 @@ controller 也是许多从属服务的归属地。
 
 这里讨论了很多关于 Rails 的知识。但是在我们继续之前，还是让我们给大家对 Ruby 语言进行一个简单的介绍。
 
+****
+
 > 本文翻译自《Agile Web Development with Rails 4》，目的为学习所用，如有转载请注明出处。

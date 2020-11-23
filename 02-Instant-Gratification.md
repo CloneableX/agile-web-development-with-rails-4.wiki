@@ -329,4 +329,6 @@ Say <a href="/say/hello">Hello</a>!
 
 下面让我们去纵览一下 Rails。
 
+****
+
 > 本文翻译自《Agile Web Development with Rails 4》，目的为学习所用，如有转载请注明出处。
