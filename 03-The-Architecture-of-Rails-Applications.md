@@ -119,7 +119,9 @@ controller 也是许多从属服务的归属地。
   - 它管理缓存，能够使应用的性能有大量的提升。
   - 它管理辅助模块，可以扩展视图模板的代码而不增加它们的代码。
   - 它管理会话，给用户正在与我们的应用正在交互的效果。
-  
+
 我们已经在 17 页 *Section 2.2, Hello, Rails!* 看到和修改了一个 controller，并且在开发一个简单应用的过程中我们还会查看和修改许多 controller，我们将在 91 页 *Section 8.1, Iteration C1: Creating the Catalog Listing* 开始处理商品 controller。
 
 这里讨论了很多关于 Rails 的知识。但是在我们继续之前，还是让我们给大家对 Ruby 语言进行一个简单的介绍。
+
+> 本文翻译自《Agile Web Development with Rails 4》，目的为学习所用，如有转载请注明出处。

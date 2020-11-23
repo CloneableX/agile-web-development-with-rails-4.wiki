@@ -328,3 +328,5 @@ Say <a href="/say/hello">Hello</a>!
 也许你已经跟随这章学习并编写了代码。如果是这样，应用已经在你的电脑上运行。当我们开始在第 61 页的 *Chapter 6, Task A: Creating the Application* 编写下一个应用时，我们运行它时会出现一个冲突，因为它也需要通过 3000 端口与浏览器通讯。现在是时候在你开启应用的窗口中按下 Ctrl-C 将应用停止。Windows 用户可能需要按下 Ctrl-Pause/Break。
 
 下面让我们去纵览一下 Rails。
+
+> 本文翻译自《Agile Web Development with Rails 4》，目的为学习所用，如有转载请注明出处。
