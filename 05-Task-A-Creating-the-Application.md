@@ -2,7 +2,7 @@
 
 ## 迭代 A1：创建商品维护应用
 
-Depot 应用的核心其实是一个数据库。在后面的流程开展之前进行相应的安装，配置和测试可以避免遇见许多令人头疼的问题。如果你不确定你需要什么，就默认安装并让事情继续。如果你知道自己的需要，在 Rails 中也很简单，你可以描述你的配置即可。
+Depot 应用的核心其实是一个数据库。在后面的流程开展之前需要进行相应的安装，配置和测试，这样可以避免遇见许多令人头疼的问题。如果你不确定你需要什么，就默认安装并让事情继续。如果你知道自己的需要，在 Rails 中也很简单，你可以描述你的配置即可。
 
 ### 创建 Rails 应用
 
@@ -13,12 +13,6 @@ rails new depot
 ```
 
 我们会看到许多输出内容。当输出内容完毕后我们会看到一个新的文件夹—— depot 已经被成功创建。我们将在这个文件夹中进行接下来的工作。
-
-```shell
-cd depot
-ls -p
-```
-> app/  config/    db/      Gemfile.lock  log/     Rakefile     test/  vendor/bin/  config.ru  Gemfile  lib/          public/  README.rdoc  tmp/
 
 Windows 系统用户需要用 `dir /w` 替换 `ls -p` 命令。
 
@@ -49,7 +43,7 @@ title:string description:text image_url:string price:decimal
 
 迁移文件有基于 UTC 时间戳的前缀（20121130000001），一个名称（create_products）和文件扩展名（.rb，因为是 Ruby 代码）。
 
-你可以看到时间戳前缀是变化的。实际上，在本书中使用的时间戳纯粹是虚构的。真实情况下，你的时间戳是不连续的，因为他们代表着迁移被创建的时间。
+你可以看到时间戳前缀是变化的。实际上，在本书中使用的时间戳纯粹是虚构的。真实情况下，你的时间戳是不连续的，因为他们代表着迁移文件被创建的时间。
 
 ### 进行迁移
 
@@ -70,13 +64,13 @@ class CreateProducts< ActiveRecord::Migration
 end
 ```
 
-现在我们完成了相应的修改，我们要将迁移应用到开发环境数据库中。我们通过 rake 命令完成。Rake 就像随叫随到的助手，你可以让它做任务，这个任务就做好了。在当前示例中，我们要让 Rake 应用尚未应用到数据库的迁移。
+现在我们完成了相应的修改，我们要将迁移应用到开发环境数据库中。我们通过 rake 命令完成。Rake 就像随叫随到的助手，你可以让它做任务，这个任务就已经被它完成。在当前示例中，我们要让 Rake 应用尚未应用到数据库的迁移。
 
 ```shell
 rake db:migrate
 ```
 
-就是这样。Rake 会查找所有还没有应用过后迁移并应用它们。在上面示例中，product 表是由 development 部分的 database.yml 文件定义添加至数据库中。
+就是这样。Rake 会查找所有还没有应用过的迁移并应用它们。在上面示例中，product 表是由 development 部分的 database.yml 文件定义添加至数据库中。
 
 所有的准备工作已经完成。我们已经将 Depot 作为 Rails 项目建立起来了。我们创建了开发数据库，并配置了应用与数据库之间的连接。我们创建了 product controller 和 Product model，并且通过迁移创建了对应的 products 表。还有一些 view 也已经创建。是时候纵览一下所有的操作了。
 
@@ -104,13 +98,13 @@ rails server
 
 点击创建按钮，你应该可以新的商品已经被成功创建。如果你现在点击 Back 链接，你应该在列表中看见新的商品。
 
-或许界面还不那么完美，但它已经可以正常使用了，并且我们可以向客户展示并获得他们的认可。她可以在其他的链接上操作（展示详情，编辑已经存在的商品等等）。我们向她解释，这只是第一步，我们也知道这个应用还比较粗糙，不过我们希望能迟早获得她的反馈。（在任何书本中，这都只仅仅需要 4 个命令）。
+或许界面还不那么完美，但它已经可以正常使用了，并且我们可以向客户展示并获得他们的认可。她可以在其他的链接上操作（展示详情，编辑已经存在的商品等等）。我们向她解释，这只是第一步，我们也知道这个应用还比较粗糙，不过我们希望能尽早获得她的反馈。（在任何书本中，这都只仅仅需要 4 个命令）。
 
 现在，你通过 4 个命令就已经完成了许多事情。在我们继续之前，让我们再试试另一个命令。
 
 `rake test`
 
-包含在命令输出结果中的应该有两行，分别是「0 failures, 0 errors」。这是对 model 和 controller 的测试，由 Rails 与脚手架一起生成。此时测试还比较小，但我们已经能简单了解到功能已经存在，同时也可以让我们更加自信。当你跟随流程完成了第 II 部分的章节时，我们是鼓励你频繁地运行这些命令的，因为指出及追踪错误。我们会在 7.2 节更加详细讨论相关内容。
+包含在命令输出结果中的应该有两行，分别是「0 failures, 0 errors」。这是对 model 和 controller 的测试，由 Rails 与脚手架一起生成。此时测试还比较小，但我们已经能简单了解到功能已经存在，同时也可以让我们更加自信。当你跟随流程完成了第 II 部分的章节时，我们是鼓励你频繁地运行这些命令的，可以更好地指出及追踪错误。我们会在 7.2 节更加详细讨论相关内容。
 
 要注意的是，如果你使用的是 SQLite 3 以外的数据库，这步可能会失败。你需要检查一下 database.yml 文件，并且看看 23.1 节讲的注意事项。
 
@@ -243,6 +237,32 @@ rake db:seed
 现在我们已经可以使用样式表了，我们将会使用基于表格的模板，编辑 app/views/products 路径下的 index.html.erb 文件并替换脚手架生成器 view。
 
 ```html
+<h1>Listing Products</h1>
+
+<table>
+  <tbody>
+    <% @products.each do |product| %>
+      <tr class="<%= cycle('list_line_even', 'list_line_odd') %>">
+        <td><%= image_tag(product.image_url, class: 'list_image') %></td>
+        <td class="list_description">
+          <dl>
+            <dt><%= product.title %></dt>
+            <dd><%= truncate(strip_tags(product.description), length: 80) %></dd>
+          </dl>
+        </td>
+        <td class="list_actions">
+          <%= link_to 'Show', product %>
+          <%= link_to 'Edit', edit_product_path(product) %>
+          <%= link_to 'Destroy', product, method: :delete, data: { confirm: 'Are you sure?' } %>
+        </td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<br>
+
+<%= link_to 'New Product', new_product_path %>
 ```
 
 上述模板中也使用了一些 Rails 的特性。
@@ -269,7 +289,7 @@ rake db:seed
 
   - 我们创建了 products 表，并通过脚手架生成器编写了应用对表进行维护
 
-  - 为了显示商品列表，我们还在整个应用级的布局，并渲染指定 controller 的视图
+  - 为了显示商品列表，我们还修改了整个应用级的布局，并渲染指定 controller 的视图
 
 我们所做的并不需要过多的努力，事情自然就走上正轨并高速运转。数据库对应用是至关重要的，但也不要过分担心，实际上多数情况下我们都会稍晚一些才抉择数据库，一开始我们使用 Rails 默认提供的数据库就好。
 
@@ -281,17 +301,17 @@ rake db:seed
 
   - 如果你觉得有些迷乱，你可以回滚迁移。输入如下命令：
 
-  ```shell
-    rake db:rollback
-  ```
+```shell
+rake db:rollback
+```
 
-  你的 schema 将会立即回撤，products 表也将消逝。再次运行 `rake db:migrate` 又将再次创建它。你也会希望重新加载种子数据。更多信息可以查看 22 章。
+你的 schema 将会立即回撤，products 表也将消逝。再次运行 `rake db:migrate` 又将再次创建它。你也会重新加载种子数据。更多信息可以查看 22 章。
 
   - 我们会发现版本控制是一种很好保存你当前工作成果的方式。推荐你使用 Git，你只需要极少的配置就可以，仅仅提供名字和邮箱即可。
 
-  `git config --global --add user.name "Sam Ruby"`
+`git config --global --add user.name "Sam Ruby"`
 
-  `git config --global --add user.email rubys@interwingly.net`
+`git config --global --add user.email rubys@interwingly.net`
 
   你可以通过下面的命令验证配置：
 
