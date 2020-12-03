@@ -175,19 +175,32 @@ Rails 还提供了一个手动 rake 任务，它允许你检查迁移的状态�
 
 其实，当异常被抛出时我们应该采取两个动作。首先，我们要通过 Rails logger 工具将事实记录于内部日志文件中。第二，我们重新展示分类界面并向用户展示短讯（就像「购物车无效」类似），使他们可以继续使用我们的网站。
 
-Rails 也有方便的方法处理错误和报告错误。它定义了一个称为 **flash** 的结构。一个 flash 就是一个 bucket（实际上更像 Hash），你可以将进行一次请求发生的情况都存储于其中。flash 的内容在被自动删除之前都可以被相同 session 的下一请求使用。简单来说，flash 就是被用来收集错误的。例如，当我们的 show() 方法发现了传递过来的无效购物车 ID，它将在 flash 区域中存储错误信息，并且重定向至 index() action 重新展示分类。index action 对应的 view 也会提取错误信息并且在分类页面展示它。在 view 中访问 flash 信息是通过 flash 访问器方法完成。
+Rails 也有方便的方法处理错误和报告错误。它定义了一个称为 **flash** 的结构。一个 flash 就是一个 bucket（实际上更像 Hash），你可以将进行一次请求发生的情况都存储于其中。flash 的内容在被自动删除之前都可以被相同 session 的其他请求使用。简单来说，flash 就是被用来收集错误的。例如，当我们的 show() 方法发现了传递过来的无效购物车 ID，它将在 flash 区域中存储错误信息，并且重定向至 index() action 重新展示分类。index action 对应的 view 也会提取错误信息并且在分类页面展示它。在 view 中访问 flash 信息是通过 flash 访问器方法完成。
 
 为什么我们不能将错误信息存储在任意原来的实例变量中？首先要知道，在每次重定向时都是同我们的应用向浏览器进行发送，之后浏览器再向应用发起相应的请求。此时我们接收到这个请求，我们的应用还在继续运转前行，之前请求的实例变量已经消失。而 flash 数据是顺序存储在 session 中的，它可以在不同的请求间被运用。
 
 铺垫完了 flash 数据的背景知识后，我们要创建一个 invalid_cart() 方法在问题出现时发起报告。
 
 ```ruby
-TODO
+# app/controllers/carts_controller.rb 
+class CartsController < ApplicationController
+   before_action :set_cart, only: [:show, :edit, :update, :destroy]
+   # The new line 
+   rescue_from ActiveRecord::RecordNotFound, with: :invalid_cart
+     
+   private
+  
+    # The new function
+    def invalid_cart
+      logger.error "Attempt to access invalid cart #{params[:id]}"
+      redirect_to store_url, notice: 'Invalid cart'
+    end
+end
 ```
 
 rescue_from 语句将拦截由 Cart.find() 抛出的异常。在处理方法中，我们还要做下面的事情：
 
- - 通过 Rails logger 记录错误。每个 controller 都有 logger 变量。这里我们用它将信息记录为级别为 error 的日志。
+ - 通过 Rails logger 记录错误。每个 controller 都有 logger 变量。这里我们用它将信息记录为 error 级别的日志。
 
  - 通过 redirect_to() 方法重定向至分类展示页。:notice 参数是将存储于 flash 中的信息作为提醒。为什么是定向而不是直接展示分类页面？如果我们进行重定向，用户的浏览器就会显示商店 URL，而不是 http://.../cart/wibble。我们通过这种方式展示应用更少的信息。我们也避免了用户按下刷新按钮导致错误重新触发。
 
@@ -199,7 +212,7 @@ rescue_from 语句将拦截由 Cart.find() 抛出的异常。在处理方法中�
 
 下图更友好地展示了错误。
 
-![TODO](TODO)
+![much more user-oriented error message.png](https://i.loli.net/2020/12/03/RneDVvdS4xCJoqK.png)
 
 在 Unix 机器中，我们还可以通过 tail 或 less 命令查看日志文件。在 Windows 中，你可以通过自己喜欢的编辑器查看文件。保证有一个窗口总是打开添加至日志中的新内容是一个不错的主意。在 Unix 中，你可以使用 tail -f。你也可以下载 Windows 环境的 tail 命令，或者使用一个基于用户界面的工具。最后，OS X 用户可以通过 Console.app 追踪日志文件，只要在命令行中输入 open name.log 即可。
 
@@ -208,7 +221,14 @@ rescue_from 语句将拦截由 Cart.find() 抛出的异常。在处理方法中�
 通常，controller 是你的第一道防线。让我们继续，我们从参数列表白名单中移除了 cart_id。
 
 ```ruby
-TODO
+# app/controllers/line_items_controller.rb
+class LineItemsController < ApplicationController	 
+	# Never trust parameters from the scary internet, only allow the white list through.
+    def line_item_params
+      # The update line  
+      params.require(:line_item).permit(:product_id)
+    end
+end
 ```
 
 我们运行 controller 测试可以看到结果。
@@ -217,10 +237,15 @@ TODO
 
 虽然没有测试失败，但在 log/test.log 文件中我们可以看到有由于违反安全规约而显示的警告信息。
 
-清理下面的测试用来将会使问题得到解决。
+清理下面的测试将会使问题得到解决。
 
 ```ruby
-TODO
+# test/controllers/line_items_controller_test.rb
+test "should update line_item" do
+  # The update line
+  patch :update, id: @line_item, line_item: { product_id: @line_item.product>
+  assert_redirected_to line_item_path(assigns(:line_item))
+end
 ```
 
 现在我们清理掉测试日志再运行测试看看。
@@ -242,58 +267,142 @@ TODO
 让我们从模板开始，并且通过 button_to() 方法在页面增加一个按钮。
 
 ```html
-TODO
+<% if notice %>
+<p id="notice"><%= notice %></p>
+<% end %>
+
+<h2>Your Pragmatic</h2>
+<ul>
+  <% @cart.line_items.each do |line_item| %>
+    <li><%= line_item.quantity %> &times; <%= line_item.product.title %></li>
+  <% end %>
+</ul>
+<!-- The new line -->
+<%= button_to 'Empty cart', @cart, method: :delete, data: { confirm: 'Are you sure?' } %>
 ```
 
 在 controller 中，我们要改造 destroy() 方法保证用户是本人希望将购物车清空（思考一下）并且将 session 中购物车移除，最后携带提示信息重定向至主页。
 
 ```ruby
-TODO
+# app/controllers/carts_controller.rb
+def destroy
+    @cart.destroy if @cart.id == session[:cart_id]
+    session[:cart_id] = nil
+    respond_to do |format|
+      format.html { redirect_to store_url, notice: 'Your cart is currently empty' }
+      format.json { head :no_content }
+    end
+end
 ```
 
 并且我们也修改了 test/controllers/carts_controller_test.rb 中相应的测试。
 
 ```ruby
-TODO
+# test/controller/carts_controller_test.rb
+test "should destroy cart" do
+    assert_difference('Cart.count', -1) do
+      session[:cart_id] = @cart.id
+      delete :destroy, id: @cart
+    end
+
+    assert_redirected_to store_path
+end
 ```
 
 现在当我们查看购物车并按下 Empty cart 按钮后，我们将回到分类页面，并且附带一条友好的提示信息如下图：
 
-![TODO](TODO)
+![empty cart with message.png](https://i.loli.net/2020/12/03/A2FkE9VOWnelwRJ.png)
 
 当一个商品目录被添加时，我们也可以移出自动生成的 flash 信息。
 
 ```ruby
-TODO
+# app/controllers/line_items_controller.rb
+def create
+    product = Product.find(params[:product_id])
+    @line_item = @cart.add_product(product.id)
+
+    respond_to do |format|
+      if @line_item.save
+        # The update line
+        format.html { redirect_to @line_item.cart }
+        format.json { render :show, status: :created, location: @line_item }
+      else
+        format.html { render :new }
+        format.json { render json: @line_item.errors, status: :unprocessable_entity }
+      end
+    end
+end
 ```
 
 最后，我们将购物车展示进行了小小的美化。我们使用表格取代了 `<li>` 标签。并且，我们通过 CSS 添加了样式。
 
 ```html
-TODO
+<!-- app/views/carts/show.html.erb -->
+<% if notice %>
+<p id="notice"><%= notice %></p>
+<% end %>
+
+<h2>Your Pragmatic</h2>
+<table>
+  <% @cart.line_items.each do |item| %>
+    <tr>
+      <td><%= item.quantity %>&times;</td>
+      <td><%= item.product.title %></td>
+      <td class="item_price"><%= number_to_currency(item.total_price) %></td>
+    </tr>
+  <% end %>
+
+  <tr class="total_line">
+    <td colspan="2">Total</td>
+    <td class="total_cell"><%= number_to_currency(@cart.total_price) %></td>
+  </tr>
+</table>
+<%= button_to 'Empty cart', @cart, method: :delete, data: { confirm: 'Are you sure?' } %>
 ```
 
 要完成这个功能，我们需要在 LineItem 和 Cart model 中分别加上计算单独一种商品条目总价和整个购物车总价的方法。首先是商品条目，只用添加几行简单的代码即可：
 
 ```ruby
-TODO
+# app/models/line_item.rb
+class LineItem < ActiveRecord::Base
+  belongs_to :product
+  belongs_to :cart
+
+  # The new function
+  def total_price
+    product.price * quantity
+  end
+end
 ```
 
 我们通过优雅的 Arrays::sum() 方法实现计算集合中每个条目的价格。
 
 ```ruby
-TODO
+# app/models/cart.rb
+def total_price
+  line_items.to_a.sum { |item| item.total_price }
+end
 ```
 
 接着我们要在 carts.css.scss 中添加一点样式。
 
 ```css
-TODO
+// app/assets/stylesheets/cart.css.scss
+.carts {
+  .item_price, .total_line {
+    text-align: right;
+  }
+
+  .total_line .total_cell {
+    font-weight: bold;
+    border-top: 1px solid #595;
+  }
+}
 ```
 
 就像下图一样，这是一个更好的购物车：
 
-![TODO](TODO)
+![prettier cart.png](https://i.loli.net/2020/12/03/ZewDBaRIlOHSVPK.png)
 
 ## 总结
 
@@ -323,7 +432,7 @@ TODO
 
  - 增加单元测试，测试添加唯一的商品和重复的商品。注意，你需要修改通过名称关联的 products 和 carts，比如 product: ruby。
 
- - 检查商品和商品条目中可能会出现不友好错误的地方
+ - 检查商品和商品条目中可能会出现不友好错误提示的地方
 
  - 添加从购物车中删除单独商品条目的功能。每行都需要相应的按钮，并且按钮应该链接至 LineItemsController 中的 destroy() 方法。
 
