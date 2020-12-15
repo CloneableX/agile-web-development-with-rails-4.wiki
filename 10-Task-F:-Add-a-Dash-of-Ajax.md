@@ -259,9 +259,112 @@ end
 
 ## 迭代 F2：创建基于 Ajax 的购物车
 
+Ajax 让我们可以编写在浏览器中运行的代码与服务器端应用进行交互。在这个事例中，我们希望 Add to Cart 按钮能够在后台运行，调用 LineItems controller 中的 create action。服务端也只用下发购物车的 HTML 内容，然后我们将服务端更新的内容替换侧边栏的购物车。
+
+此时，我们通常通过编写 JavaScript 在浏览器中运行，并在服务端编写代码与 JavaScript 交互（可能会使用一些技术，例如 JavaScript Object Notation [JSON]）。好消息是在 Rails 中这一切对我们都是隐藏的。我们可以做到所有我们需要通过 Ruby 处理的工作（以及众多多 Rails 辅助方法的支持）。
+
+在添加 Ajax 至应用中时的注意点是需要小步前进。因此，让我们从基础的开始。让我们修改分类页面，使它能够发送 Ajax 请求给服务端应用，并且服务端响应包含更新后的购物车的 HTML 代码。
+
+在首页中，我们通过 button_to() 创建 create action 的链接。我们希望使用一个 Ajax 请求进行替换。要完成这项任务，我们得先在调用时添加 `remote: true` 参数。
+
+```html
+<!-- app/views/store/index.html.erb -->
+<% if notice %>
+  <p id="notice"><%= notice %></p>
+<% end %>
+
+<h1>
+  Your Pragmatic Catalog
+  <span>accessed <%= pluralize(@access_times, 'time') %></span>
+</h1>
+
+<% cache ['store', Product.latest] do %>
+  <% @products.each do |product| %>
+    <% cache ['entry', product] do %>
+      <div class="entry">
+        <%= image_tag(product.image_url) %>
+        <h3><%= product.title %></h3>
+        <%= sanitize(product.description) %>
+        <div class="price_line">
+          <span class="price"><%= number_to_currency(product.price, unit: "￥") %></span>
+          <%= button_to 'Add to Cart', line_items_path(product_id: product), remote: true %>
+        </div>
+      </div>
+    <% end %>
+  <% end %>
+<% end %>
+```
+
+到目前为止，我们已经为浏览器向应用发送请求作好了准备。下一步是让应用返回一个响应。现在的计划是创建表现购物车更新后的 HTML 代码片段，并且要将这段 HTML 代码嵌入浏览器的内部表现结构中，还要以相应的文档内容显示，这种形式命名为 Document Object Model（DOM）。通过维护 DOM，我们可以在用户的眼前展示变化的内容。
+
+首先需要修改的是阻止 create action 将 JavaScript 的请求重定向至主页。我们可以通过调用 respond_to() 方法表达我们希望以 .js 格式完成响应。
+
+初看之下这种语法让人惊喜，不过简单来说它就是一个方法的调用，并且还可以选择性地将 block 作为参数传入。我们已经在 44 页详细讲过 block。后面我们将在 318 页详细讲述 respond_to() 方法的细节。
+
+```ruby
+# app/controllers/line_items_controller.rb
+def create
+  product = Product.find(params[:product_id])
+  @line_item = @cart.add_product(product.id)
+
+  respond_to do |format|
+    if @line_item.save
+      format.html { redirect_to store_url }
+      # Here's new line
+      format.js
+      format.json { render :show, status: :created, location: @line_item }
+    else
+      format.html { render :new }
+      format.json { render json: @line_item.errors, status: :unprocessable_entity }
+    end
+  end
+end
+```
+
+由于这些修改，当 create 完成处理 Ajax 的请求后， Rails 将查找 create 模板进行渲染。
+
+Rails 支持生成 JavaScript 的模板，JS 就表示 JavaScript。一个 .js.erb 模板是在浏览器中通过 JavaScript 完成我们想做的事情的一种方式，所有的一切只需要编写服务器端的 Ruby 代码即可。让我们编写我们的第一个 .js.erb 文件：create.js.erb。它将放置在 app/views/line_items 路径下，就像任何其他的 line items 的 view 一样。
+
+```js
+// app/views/line_items/create.js.erb
+$('#cart').html("<%= escape_javascript render(@cart) %>")
+```
+
+这个简洁的模板在告知浏览器，让它将 id="cart" 的 HTML 节点替换为当前内容。
+
+我们要分析一下它是怎样做到的。
+
+基于简洁和方便，jQuery 库的别名被写为 「**$**」，多数情况下都是这样使用 jQuery。
+
+第一次调用 `$('#cart')` 是让 jQuery 查找 id 为 cart 的 HTML 节点。`html()` 方法会将第一个参数结果作为当前节点的替换内容。替换内容是通过 @cart 对象调用 render() 方法获取。最后方法的输出是经由 `escape_javascript()` 辅助方法将 Ruby 字符串转换为可接收的格式输入 JavaScript。
+
+要注意的是这个脚本在浏览器中执行。在服务端执行的部分只是 `<%=` 及 `%>` 的分隔符中的部分。
+
+它正常运作吗？这很难在书中展示，不过它确实正常运行的。确认你已经重载了首页，并且获取了远程版本的表单和 JavaScript 库到浏览器中。接着，点击任意 Add to Cart 按钮。你应该可以看见侧边栏的购物车已经更新。而且你并不会看到任何浏览器重新加载页面的迹象。此时我们已经创建了一个 Ajax 应用。
+
 ### 解决问题
 
+尽管 Rails 让 Ajax 变得十分简单，但它并不能让 Ajax 万无一失。并且，由于你正在处理的迭代附有许多技术，当 Ajax 出问题时我很难查出其原因。这也是你应该逐步添加 Ajax 函数的原因之一。
+
+如果你的 Depot 应用没有正常显示 Ajax 的效果，这里有一些提示以供参考：
+
+  - 查看你的浏览器是否有特别的设置强制重新加载页面中的所有内容？有时，浏览器会使用本地页面资源缓存版本，这会导致测试变得混乱。现在是一个不错的时机，你可以进行一次完全的重新加载。
+
+  - 是否出现错误报告？查看一下 logs 路径中的 development.log 文件。也可以查看一下 Rails 的服务端窗口，因为有些错误是显示在控制台中。
+
+  - 查看日志文件时，你是否看到 create action 的输入请求？如果没有，也就说明浏览器没有发起 Ajax 请求。如果 JavaScript 已经被加载过（在浏览器中使用 Source 视图将显示相应的 HTML 内容），或许你的浏览器无法执行 JavaScript？
+
+  - 有些读者报告说，他们需要将应用重启才能使 Ajax 版本的购物车生效
+
+  - 如果你是使用 IE 浏览器，它可能是在兼容模式下运行，这种模式会向下兼容旧版的 IE，不过却是以破碎的方式运行。IE 可以切换至标准模式，如果被下载的页面首行是 DOCTYPE 开头的话会使 Ajax 更好地运行。我们的布局文件就是这样使用的：`<!DOCTYPE html>`
+
 ### 用户永不满足
+
+我们感到十分开心。我们亲手修改了一些代码，这使我们的 Web 1.0 应用已经支持 Web 2.0 的 Ajax 高速交互。我们迫不急待地邀请客户来观看新应用。一开始我们就直接点击 Add to Cart 按钮并向她展示效果，我们知道自己期望的称赞即将到来。不过，她看起来很惊讶。「你们叫我过来就是看 bug 的吗？」她问道。「你点击了按钮但什么也没有发生」。
+
+我们耐心地向她解释其实这背后已经发生了许多活动。看看侧边栏的购物车。当我们添加商品时，数量从 4 变成了 5。
+
+她说：「哦，我没有注意到」。如果她都没有注意到页面的更新，那其他的用户更不会注意到了。我们是时候强化一下用户界面了。
 
 ## 迭代 F3：改变高亮
 
