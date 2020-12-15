@@ -1,0 +1,280 @@
+我们的客户希望在商店应用中增加对 Ajax 的支持。不过，什么是 Ajax 呢？
+
+在以前（直到 2005 为止），浏览器被认为是愚笨的设备。当编写基于浏览器的应用时，你会向浏览器发送内容然后遗忘当前的会话。有时，用户会填写表单或者点击一个超链接，此时应用将会被输入的请求唤起。应用会向用户返回完整的页面以进行渲染，然后冗长的流程又将再度开启。目前我们的 Depot 应用也是如此。
+
+但浏览器并没有这么愚笨（谁知道呢？）。其实它们可以运行代码。几乎所有的浏览器都可以运行 Javascript。并且 JavaScript 还可以通过浏览器在幕后与服务器端的应用交互，比如更新用户所看到的结果。Jesse James Garrett 命名这种风格的交互为 Ajax（曾经的意思为异步 JavaScript 及 XML，不过现在的意义为让浏览器变得不那么糟糕）。
+
+所以，让我们的购物车 Ajax 化。现在我们要让当前的购物车在分类页的侧边栏显示，而不是通过另一个分离的购物车页面显示。然后，我们向修改后的购物车增加 Ajax 手段，让它不再重新刷新整个页面。
+
+无论你何时使用 Ajax，以无 Ajax 的版本开启一个应用都是不错的选择，并且也可以循序渐进地介绍 Ajax 特性。这也正是我们现在所做的。一开始，我们要将购物车从自己的页面移动至侧边栏。
+
+## 迭代 F1：迁移购物车
+
+当前我们的购物车是由 CartController 中的 show action 与相应的 .html.erb 模板渲染。我们现在想将其移至侧边栏渲染。实际上，我们是要将购物车在展示所有分类的总局中显示。这种情况使用「**partial templates**」会更加便捷。
+
+### Partial Templates
+
+编辑语言让我们可以定义方法。一个方法就是拥有名称的一块代码，通过名字调用方法，相应的代码将运转。当然，我们也可以向方法传递参数，这使我们可以编写一块代码，并在多种不同情况下使用它。
+
+你可以认为 Rails 的 partial templates（简称 **partials**）是 view 中的方法。一个 partial 简单说就是整体 view 中分离的一块 view。你可以在其他的模板中或 controller 中调用（渲染）一个 partial。就像方法一样，你也可以向 partial 传递参数，所以相同的 partial 也可以渲染不同的结果。
+
+我们将在迭代中两次使用 partial。首先，让我们看一下购物车的展示：
+
+```html
+<!-- app/views/carts/show.html.erb -->
+<% if notice %>
+<p id="notice"><%= notice %></p>
+<% end %>
+
+<h2>Your Pragmatic</h2>
+<table>
+  <% @cart.line_items.each do |item| %>
+    <tr>
+      <td><%= item.quantity %>&times;</td>
+      <td><%= item.product.title %></td>
+      <td class="item_price"><%= number_to_currency(item.total_price) %></td>
+      <td class="item_remove_button"><%= button_to 'Remove Item', item, method: :delete, data: { confirm: 'Are you sure?' } %></td>
+    </tr>
+  <% end %>
+
+  <tr class="total_line">
+    <td colspan="2">Total</td>
+    <td class="total_cell"><%= number_to_currency(@cart.total_price) %></td>
+  </tr>
+</table>
+<%= button_to 'Empty cart', @cart, method: :delete, data: { confirm: 'Are you sure?' } %>
+```
+
+模板在表格中创建了一些行，用于展示购物车中的每一个商品。无论你何时看见这样的遍历，你可能都希望停下来并问问自己，模板中是否存在了太多逻辑。其实我们可以用 partial 将循环进行抽象（而且，正如我们所看见的，这个步骤也为我们使用 Ajax 提供了基础）。要完成这项任务，我们要利用你可以通过向方法传递集合以渲染 partial 模板的方式，而且在方法中将为每个集合中的元素自动调用 partial。让我们利用这个特性重写我们的购物车 view。
+
+```html
+<!-- app/views/carts/show.html.erb -->
+<% if notice %>
+<p id="notice"><%= notice %></p>
+<% end %>
+
+<h2>Your Pragmatic</h2>
+<table>
+  <%= render(@cart.line_items) %>
+
+  <tr class="total_line">
+    <td colspan="2">Total</td>
+    <td class="total_cell"><%= number_to_currency(@cart.total_price) %></td>
+  </tr>
+</table>
+<%= button_to 'Empty cart', @cart, method: :delete, data: { confirm: 'Are you sure?' } %>
+```
+
+这样就简洁多了。`render()` 方法会遍历传递给它的集合。partial 模板将作为一个简洁的其他模板文件存在（默认情况下 partial 模板在相同的路径下作为对象被渲染，并且使用表格名称作为名字）。不过为了保持 partials 名字与正式模板名字区分开，当 Rails 查找文件时会自动在 partial 名字前面添加一个下划线。那意味着我们需要命名 partial 为 \_line\_item.html.erb 并且将它放置在 app/views/line_items 路径下。
+
+```html
+<!-- app/views/line_items/_line_item.html.erb -->
+<tr>
+  <td><%= line_item.quantity %>&times;</td>
+  <td><%= line_item.product.title %></td>
+  <td class="item_price"><%= number_to_currency(line_item.total_price) %></td>
+  <td class="item_remove_button"><%= button_to 'Remove Item', line_item, method: :delete, data: { confirm: 'Are you sure?' } %></td>
+</tr>
+```
+
+这段代码还保留了一些细节。在 partial 模板内，我们通过与模板名匹配的变量名指向当前对象。在这个示例中，partial 被命名为 line_item，所以在 partial 中我们预计有个叫做 line_item 的变量。
+
+所以，现在我们已经梳理好了对于购物车的展示，但还没有将它移至侧边栏。我们要再次访问布局文件以完成这个任务。如果我们已经有了展示购物车的 partial 模板，我们便可以在侧边栏中嵌入如下的调用：
+
+`render("cart")`
+
+但 partial 如何知道哪里可以找到 cart 对象？一种方式是通过赋值。在布局中，我们能够访问到在 controller 中赋值的 @cart 实例变量。这表示在布局的 partial 中也可以调用。不过，这有点像调用一个方法并且向它传递一个全局变量作为参数。尽管能够运行，但代码并不美观，而且也提高了耦合度（高耦合会使程序变得脆弱和难以维护）。
+
+现在我们拥有了一个关于 line item 的 partial，我们也将对购物车作类似的操作。首先，我们将创建 \_cart.html.erb 模板。它将基于 carts/show.html.erb 模板，不过是使用 cart 而不是 @cart，而且也不会有提示。（一个 partial 调用另一个 partial 也是可行的）。
+
+```html
+<!-- app/views/carts/_cart.html.erb -->
+<h2>Your Cart</h2>
+<table>
+  <%= render(cart.line_items) %>
+
+  <tr class="total_line">
+    <td colspan="2">Total</td>
+    <td class="total_cell"><%= number_to_currency(cart.total_price) %></td>
+  </tr>
+</table>
+<%= button_to 'Empty cart', cart, method: :delete, data: { confirm: 'Are you sure?' } %>
+```
+
+不重复自己（DRY）是 Rails 的准则之一，我们现在也要按照这个准则工作。现在两个文件将是同步的，因此不会有太多问题，但是使用一套调用 Ajax 的逻辑和一套禁用 Javascript 的逻辑会导致问题。让我们避免这些问题，并且替换原始模板中的内容，使用 partial 进行渲染。
+
+```html
+<!-- app/views/carts/show.html.erb -->
+<% if notice %>
+<p id="notice"><%= notice %></p>
+<% end %>
+
+<%= render @cart %>
+```
+
+现在我们将修改应用的布局，将新的 partial 放置于侧边栏。
+
+```html
+<!-- app/views/layouts/application.html.erb -->
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Depot</title>
+  <%= stylesheet_link_tag    'application', media: 'all', 'data-turbolinks-track' => true %>
+  <%= javascript_include_tag 'application', 'data-turbolinks-track' => true %>
+  <%= csrf_meta_tags %>
+</head>
+<body class='<%= controller.controller_name %>'>
+  <div id="banner">
+    <%= image_tag("logo.png") %>
+    <%= @page_title || "Pragmatic Bookshelf" %>
+  </div>
+
+  <div id="columns">
+    <div id="side">
+      <div id="cart">
+        <%= render @cart %>
+      </div>
+      <ul>
+        <li><a href="http://www....">Home</a></li>
+        <li><a href="http://www..../faq">Questions</a></li>
+        <li><a href="http://www..../news">News</a></li>
+        <li><a href="http://www..../contact">Contact</a></li>
+      </ul>
+      <div id="date_time"><%= Time.now.strftime("%Y-%m-%d %H:%M:%S") %></div>
+    </div>
+    <div id="main">
+      <%= yield %>
+    </div>
+  </div>
+</body>
+</html>
+```
+
+接着我们需要对 store controller 作出些小改动。当调用 store 的 index action 时我们调用了布局，不过这里并没有赋值 @cart。不过进行补救也不复杂。
+
+```ruby
+# app/controllers/store_controller.rb
+
+class StoreController < ApplicationController
+  include AccessCounter, CurrentCart
+
+  before_action :increase_times, only: [:index]
+  before_action :set_start
+
+  def index
+    @products = Product.order(:title)
+  end
+end
+```
+
+最后，我们要修改购物车的样式，之前的样式只是应用在 CartController 的输出内容上，现在当购物车出现在侧边栏时也要应用样式。再提一下，SCSS 使我们只修改一个地方即可完成变化，它会处理所有内嵌定义。
+
+```css
+// app/assets/stylesheets/carts.css.scss
+
+// Place all the styles related to the Carts controller here.
+// They will automatically be included in application.css.
+// You can use Sass (SCSS) here: http://sass-lang.com/
+
+.carts, #side #cart {
+  .item_price, .total_line {
+    text-align: right;
+  }
+
+  .total_line .total_cell {
+    font-weight: bold;
+    border-top: 1px solid #595;
+  }
+
+  .item_remove_button {
+    padding-left: 10px;
+  }
+}
+```
+
+只要购物车数据是共享的，它无论在哪个位置显示都是一样的，但没有需求说明不同位置的显示需要是一致的。实际上，绿色背景上的黑色字体难以阅读，所以让我们为显示在侧边栏的购物车表格提供额外的样式。
+
+```css
+// app/assets/stylesheets/application.css.scss
+#side {
+  float: left;
+  padding: 1em 2em;
+  width: 21em;
+  background: #141;
+
+  form, div {
+    display: inline;
+  }
+
+  input {
+    font-size: small;
+  }
+
+  #cart {
+    font-size: smaller;
+    color: white;
+
+    table {
+      border-top: 1px dotted #595;
+      border-bottom: 1px dotted #595;
+      margin-bottom: 10px;
+    }
+  }
+
+  // ...
+}
+```
+
+如果在向购物车添加了商品后你应该看到的页面如下图。接着我们就可以等待 Webby 奖的提名了。
+
+![the cart is in the sidebar.png](https://i.loli.net/2020/12/15/esH3FZv4gj6rzxB.png)
+
+### 修改流程
+
+现在我们已经在侧边栏显示了购物车内容，接下来我们要修改 「Add to Cart」按钮的运作过程。相比之前展示另一个购物车页面，现在购物车的内容必须通过刷新主页完成。
+
+修改也十分简单。在 create action 结束时，我们让浏览器重定向至主页即可。
+
+```ruby
+# app/controllers/line_items_controller.rb
+
+def create
+  product = Product.find(params[:product_id])
+  @line_item = @cart.add_product(product.id)
+
+  respond_to do |format|
+    if @line_item.save
+      format.html { redirect_to store_url }
+      format.json { render :show, status: :created, location: @line_item }
+    else
+      format.html { render :new }
+      format.json { render json: @line_item.errors, status: :unprocessable_entity }
+    end
+  end
+end
+```
+
+因此，现在我们拥有了一个商店，并且在侧边栏显示着购物车内容。当我们点击添加一件商品至购物车时，当前页面会刷新显示更新后的购物车内容。然而，如果我们的分类比较多，重新显示会花费比较多的时间。它将占用较多的带宽和服务器资源。所幸，我们还可以通过 Ajax 技术改善它。
+
+## 迭代 F2：创建基于 Ajax 的购物车
+
+### 解决问题
+
+### 用户永不满足
+
+## 迭代 F3：改变高亮
+
+## 迭代 F4：隐藏空购物车
+
+## 迭代 F5：使图片可点击
+
+## 测试 Ajax 的修改
+
+## 总结
+
+## 自习天地
+
+****
+
+> 本文翻译自《Agile Web Development with Rails 4》，目的为学习所用，如有转载请注明出处。
