@@ -479,13 +479,304 @@ $('#current_item').css({'background-color':'#88ff88'}).
 
 ## 迭代 F4：隐藏空购物车
 
+现在还有最后一个来自客户的需求。目前的购物车即使没有任何商品也依然在侧边栏显示。我们可以让购物车有商品时才显示吗？那是当然！
+
+实际上，我们有许多方案方案实现上述功能。最简单的一种方案是在购物车中有商品时才嵌入购物车的 HTML。我们完全可以在 \_cart partial 中进行操作。
+
+```html
+<!-- app/views/carts/_cart.html.erb -->
+
+<% unless cart.line_items.empty? %>
+<h2>Your Cart</h2>
+<table>
+  <%= render(cart.line_items) %>
+
+  <tr class="total_line">
+    <td colspan="2">Total</td>
+    <td class="total_cell"><%= number_to_currency(cart.total_price) %></td>
+  </tr>
+</table>
+<%= button_to 'Empty cart', cart, method: :delete, data: { confirm: 'Are you sure?' } %>
+<% end %>
+```
+
+尽管能够实现功能，但用户界面显得很不友好，当购物车在无商品和有商品状态间切换时侧边栏都需要重画。所以，我们不打算使用这段代码。我们希望购物车显示的切换能够更加顺滑一些。
+
+jQuery UI 库已经提供了界面元素显示的过渡效果。我们可以在 show() 方法中使用 blind 参数，它将让购物车流畅地显现，并将侧边栏剩下的部分向下滑动以腾出空间。
+
+不出意外我们将再次使用 .js.erb 模板启动相应的效果。因为 create 模板只有当我们添加商品至购物车时才会被调用，此时只要在购物车中存在一件商品我们就需要将购物车显示在侧边栏（因为在此时之前的购物车应该是空置并且被隐藏的）。因为在我们高亮显示前购物车应该是可见的，所以我们要编写代码在触发高亮之前就将购物车显示。
+
+现在模板如下：
+
+```js
+// app/views/line_items/create.js.erb
+
+// Here's new line
+if ($('#cart tr').length == 1) { $('#cart').show('blind', 1000); }
+
+$('#cart').html("<%= escape_javascript render(@cart) %>");
+
+$('#current_item').css({'background-color':'#88ff88'}).
+  animate({'background-color':'#114411'}, 1000);
+```
+
+我们还需要在购物车置空时将其隐藏。也有两种方式可以实现。一种是此部分代码渲染前不生成任何 HTML 代码。不幸的是，如果我们这样做，当我们添加商品至购物车中时就需要立即生成购物车的 HTML 代码，当购物车第一次显示时我们会看见浏览器出现一些闪烁现象，接着再进行隐藏，然后再缓慢地通过 blind 效果显示。
+
+还有种更好的方式处理这个问题，就是创建好购物车的 HTML 后如果购物车是空的话通过设置 CSS 样式 `display:none` 实现。我们需要修改 app/views/layout 中的 application.html.erb 文件实现。我们第一步就是进行如下修改。
+
+```html
+<!-- app/views/layout/application.html.erb -->
+
+<div id="cart"
+  <!-- Here's new block -->
+  <% if @cart.line_items.empty? %>
+    style="display:none"
+  <% end %>
+  >
+  <%= render @cart %>
+</div>
+```
+
+这段代码在 `<div>` 标签中添加了 CSS 参数 `style=`，不过只是在购物车是置空的情况下。效果正常实现了，不过挺难看的。总是晃动位置的 `>` 字符看起来像缺少匹配符一样（虽然它是有匹配符的），而且在标签中插入逻辑会使模板变得糟糕。让我们想想办法让它不至于将我们的代码丑化。我们会使用一种抽象方式隐藏它，就是通过编写辅助方法。
+
+### 辅助方法
+
+如果你希望将 view 中的一些流程抽象出来（任意种类的 view），你都应该编写一个辅助方法。
+
+如果查看一下 app 文件夹中，你会找到 6 个子文件夹。
+
+毫无疑问，我们的辅助方法要放置在 helpers 路径中。如果你查找一番此文件夹内，你会发现其中已经存在了一些文件。
+
+Rails 生成器自动地为每个 controller 都创建了相应的辅助方法。Rails 命令本身（初始化应用时的命令）也创建了文件 application_helper.rb。如果你喜欢，你可以将你的方法放置到指定 controller 的辅助文件中，不过由于现在我们编写的方法是应用于应用布局中，我们就将它放置在 application 辅助文件中。
+
+我们要编写一个方法叫做 hidden_div_if()。它需要一个判断条件参数，一组选填的属性，以及一个 block。它将包含由存在 `<div>` 标签中的 block 生成的内容，并且如果判断条件为 true 就添加 `display:none` 样式。在布局中如下使用：
+
+```html
+<!-- app/views/layouts/application.html.erb -->
+
+<%= hidden_div_if(@cart.line_items.empty?,  id: 'cart') do %>
+  <%= render @cart %>
+<% end %>
+```
+
+我们要将编写的辅助方法添加至 app/helpers 路径下的 application_helper.rb 文件中。
+
+```ruby
+# app/helpers/application_helper.rb
+
+module ApplicationHelper
+  def hidden_div_if(condition, attributes = {}, &block)
+    if condition
+      attributes["style"] = "display: none"
+    end
+    content_tag("div", attributes, &block)
+  end
+end
+```
+
+在代码中使用了 Rails 的辅助方法 content_tag()，它可以将 block 创建的结果包装在一个标签中。通过使用 &block，我们将 hidden_div_if() 传入的 block 传递至 content_tag() 方法中。
+
+最后，当购物车为空时我们需要停止设置通过刷新展示的信息。它不再需要，因为当分类页重画时购物车会从侧边栏消失。不过还有一些其他的原因也可以将其移出。目前我们是通过 Ajax 向购物车添加商品，在客户进行购物发起请求时主页并不会重画。这意味着即使我们在侧边栏显示了购物车，我们依然会显示着刷新信息说购物车是空的。
+
+```ruby
+# app/controllers/carts_controller.rb
+
+def destroy
+  @cart.destroy if @cart.id == session[:cart_id]
+  session[:cart_id] = nil
+  respond_to do |format|
+
+    # Here's new line
+    format.html { redirect_to store_url }
+    format.json { head :no_content }
+  end
+end
+```
+
+现在我们已经完美地添加了 Ajax，接着置空购物车并且添加一项商品。
+
+尽管看起来我们进行了许多工作，但我们只进行了两个基本步骤。首先，我们隐藏了购物车，然后在购物车中有商品时通过 CSS 条件样式显示购物车。其次，当购物车从置空切换至有商品状态时我们提供 JavaScript 启用显示 blind 效果。
+
+目前为止，虽然这些改动都很美观但还没有发挥真正的功能。接下来让我们修改页面的功能。如果我们使点击商品图片时也能将商品添加至购物车中，怎么样？使用 JQuery 会使这个功能实现十分简易。
+
 ## 迭代 F5：使图片可点击
+
+到目前为止，我们已经定义过可点击的元素及点击后的响应效果（主要指 button 和 link）。在这个示例中，我们想处理图片的 onClick 事件并执行相应的功能。
+
+换个说法，我们想做的事情是通过一个脚本查找页面加载后的所有图片，并给这些图片添加点击事件触发后的逻辑，触发的逻辑与 Add to Cart 一样。
+
+首先，回忆一下我们要处理的页面的内容。
+
+```html
+<!-- app/views/store/index.html.erb -->
+
+<% if notice %>
+  <p id="notice"><%= notice %></p>
+<% end %>
+
+<h1>
+  Your Pragmatic Catalog
+  <span>accessed <%= pluralize(@access_times, 'time') %></span>
+</h1>
+
+<% cache ['store', Product.latest] do %>
+  <% @products.each do |product| %>
+    <% cache ['entry', product] do %>
+      <div class="entry">
+        <%= image_tag(product.image_url) %>
+        <h3><%= product.title %></h3>
+        <%= sanitize(product.description) %>
+        <div class="price_line">
+          <span class="price"><%= number_to_currency(product.price, unit: "￥") %></span>
+          <%= button_to 'Add to Cart', line_items_path(product_id: product), remote: true %>
+        </div>
+      </div>
+    <% end %>
+  <% end %>
+<% end %>
+```
+
+通过上述信息，我们需要修改 app/asserts/javascripts/store.js.coffee 文件。
+
+```js
+// app/assets/javascripts/store.coffee
+
+# Place all the behaviors and hooks related to the matching controller here.
+# All this logic will automatically be available in application.js.
+# You can use CoffeeScript in this file: http://coffeescript.org/
+
+$(document).on "ready page:change", ->
+  $('.store .entry > img').click ->
+    $(this).parent().find(':submit').click()
+```
+
+CoffeeScript 是另一种更易编写的预处理方式。在当前示例中，CoffeeScript 帮助我们使用更简洁的表达式表述 JavaScript 代码。再结合 JQuery 你便可以通过较少的代码产生相同的效果。
+
+在上述示例中，首先我们想在页面加载时执行一个我们定义的函数。这就是上述脚本在第一行完成的，它通过 `->` 符定义了一个函数，并将它传递给叫做 on 的函数，on 这个函数被关联了两个事件，分别是 ready 事件和 page:change 事件。 ready 事件是在人们网站外部导航进入此页面时触发，page:change 事件是在网站内部导航至此页面时由 Turbolinks 触发。脚本将两个事件都进行了绑定，也就覆盖了所有情况。
+
+第二行代码将查找 `class="entry"` 元素中的所有图片，而 `class="entry"` 的元素需要处于 `class="store"` 元素中。最后看起来像样式表的部分比较重要。Rails 默认情况下会将 JavaScript 组合为一整个资源。对于每一个被查找到的图片（在其他页面运行时图片数量可能为 0）都被分配了定义的函数为点击事件的响应逻辑。
+
+最后一行就是响应点击事件的逻辑。触发此点击事件的元素被命名为 this。接着会获取它的父元素，也就是 `class="entry"` 的 div 元素。在这个元素中我们会查找到提交按钮，接着我们将按下按钮。
+
+浏览器完成这个逻辑流程后效果与点击 Add to Cart 并不会有何区别。不过它的过程有所不同。点击图像也会使商品被添加至购物车中。令人惊异的是完成这些步骤我们只用了仅仅 3 行代码。
+
+当然，你也可以直接使用 JavaScript 实现相应的功能，不过可能需要超过 5 组小括号，2 组花括号以及多于 50% 的字符。这里仅仅是简单地演示了下 CoffeeScript 的功能。你可以在《CoffeeScript: Accelerated JavaScript Development[Burl 1]》中了解更多相关知识。
+
+事实上我们完成这些功能时都没有运行测试，不过我们并没有在函数上进行较大的改动，所以应该没有什么问题。但是为了放心我们还是运行一下测试。
+
+哦，不。居然有失败和错误。这并不是件好事。毫无疑问，我们需要重新看看测试方法了。事实上，下一步我们就是要处理这个问题。
 
 ## 测试 Ajax 的修改
 
+我们已经看到测试失败的结果了，而且还看到如下的一些错误：
+
+> ActionView::Template::Error: undefined method 'line_items' for nil:NilClass
+
+在错误中一般都会描述主要问题，那先让我们将其定位出来以方便查看余下的信息。根据测试可知，如果我们访问 product 首页将会出现问题，更加确信的是，在我们通过浏览器键入 [http://localhost:3000/products/](http://localhost:3000/products/) 后也显示了如下图的错误。
+
+![products line item nil error.png](https://i.loli.net/2020/12/16/u681nEB3zTfops2.png)
+
+这些信息非常有用。错误信息可以帮助我们定位问题是出现在哪个模板文件（app/views/layouts/application.html.erb），相应文件的哪一行代码，以及模板中出现错误的代码的上下文。通过这些信息，我们可以看到错误是由 `@cart.line_items` 表达式引发，生成的信息是 `undefined method 'line_items' for nil`。
+
+所以，当我们展示商品首页时 @cart 的值应该是 nil。也就是说其根本原因是只在 store controller 进行了相应赋值。这个问题修复也不复杂，只要我们避免在 @cart 值为空时进行展示即可。
+
+```html
+<!-- app/views/layouts/application.html.erb -->
+
+<!-- Here's new line -->
+<% if @cart %>
+  <%= hidden_div_if(@cart.line_items.empty?,  id: 'cart') do %>
+    <%= render @cart %>
+  <% end %>
+<% end %>
+```
+
+在修复这个问题后，我们继续查看测试的下一个问题。这个错误是由于重定向的值并不是我们期望的导致。此错误发生在创建一个商品条目时。而且，我们在 141 页确实对其进行了修改。与上一个完全意外的改动不同，这个改动是目的明确的，所以我们也要修改相应的测试用例。
+
+```ruby
+# test/controllers/line_items_controller_test.rb
+
+test "should create line_item" do
+  assert_difference('LineItem.count') do
+    post :create, product_id: products(:ruby).id
+  end
+
+  # Here's new line
+  assert_redirected_to store_path
+  assert_equal 0, session[:access_times]
+end
+```
+
+在相应的地方进行修改后，现在我们的测试又都通过了。想想会发生什么吧。为了支持一个新需求而对应用的其中一部分进行的改动可能会破坏之前我们在应用的其他地方的实现。如果你不小心翼翼，这种情况即使是在如同 Depot 这样的小型应用中也会发生。即使你已经足够仔细，在大型的应用中还是会发生这种情况。
+
+不过我们还有任务没有完成。我们还没有测试添加的 Ajax 部分，比如我们点击 Add to Cart 按钮时产生的效果。Rails 将这种测试也进行了简化。
+
+我们已经拥有了「should create line item」的测试用例，所以我们添加另一个叫做「should create line item via ajax」的测试即可。
+
+```ruby
+# test/controllers/line_items_controller_test.rb
+
+test "should create line_item via ajax" do
+  assert_difference('LineItem.count') do
+    xhr :post, :create, product_id: products(:ruby).id
+  end
+
+  assert_response :success
+  assert_select_jquery :html, '#cart' do
+    assert_select 'tr#current_item td', /Programming Ruby 1.9/
+  end
+end
+```
+
+这两个测试在名字，请求方式（`xhr :post` 与 `post`，xhr 表示 XML-HttpRequest 的意思）及期望结果上都是不同的。与重定向不同的是，我们期望结果是一次成功的响应，并且其中包含相应的购物车 HTML 内容，在 HTML 内容中我们期望有一行数据 ID 为 current_item 并且元素中的值与 Programming Ruby 1.9 一致。这种效果通过执行 assert_select_jquery() 方法查找相应的 HTML 元素，然后在逻辑中再添加我们想应用的断言即可实现。
+
+最后是关于之前我们介绍的 CoffeeScript 的。关于浏览器中执行代码的测试是这本书外的内容，不过我们应该通过测试确认脚本依赖的内容是没有问题的。而且它也十分简单。
+
+```ruby
+# test/controllers/store_controller_test.rb
+
+test "markup needed for store.coffee in place" do
+  get :index
+  assert_select '.store .entry > img', 3
+  assert_select '.entry input[type=submit]', 3
+end
+```
+
+通过这种方式，如果一个热情洋溢的网站设计师修改了页面并且影响了我们的逻辑，我们便可以感知到出现问题，并且在代码进入生产环境前完成修改。要注意，:submit 只是一种 jQuery 的 CSS 扩展，我们只要在测试中使用 `input[type=submit]` 简洁地描述即可。
+
+保证测试是最新版本是维护应用的重要工作。Rails 使这个工作变得轻松。敏捷开发者会将测试作为他们开发的一部分。并且许多人会在开始编写代码之前先写下相应的测试代码。
+
 ## 总结
 
+在这个迭代中，我们使购物车支持了 Ajax。
+
+  - 我们将购物车移动至侧边栏。然后使 create action 重新展示分类页。
+
+  - 我们通过设置参数 remote:true 使用 Ajax 调用了 LineItemsController.create() action。
+
+  - 我们通过 ERB 模板创建了在客户端执行的 JavaScript 脚本。这个脚本通过使用 jQuery 将购物车的 HTML 内容更新至页面中。
+
+  - 我们通过 jQuery-UI 库添加了高亮效果，方便用户看见看见购物车的变化。
+
+  - 我们编写了一个辅助方法，在购物车为空时将其隐藏，当有商品加入购物车时使用 jQuery 显示它。
+
+  - 我们编写了一个测试以验证不止商品条目被创建，而且也有与请求对应的响应内容返回。
+
+  - 我们通过编写 CoffeeScript 实现了当图像被点击时相应的商品条目会被添加至购物车。
+
+关键点是我们逐步增加了 Ajax 风格的开发。我们逐步完成了一个常见的应用，也加入了 Ajax 特性。Ajax 很难 debug，添加时一定要小步前进，这样做的好处是如果在添加时导致应用停止了也比较容易回溯错误出现的地方。而且就如我们所看见的，以一个传统应用为基础可以更加容易支持 Ajax 操作及非 Ajax 操作。
+
+最后，我们要给你一些建议。第一，如果你计划要进行许多 Ajax 开发，那你需要熟悉浏览器的 JavaScript debug 工具以及 DOM 选择器，比如 Firefox 的 Firebug，IE 的 Developer Tools，Google Chrome 的 Developer Tools，Safari 的 Web Inspector，或者是 Opera 的 Dragonfly。其次，Firefox 的 NoScript 插件会在一次点击操作中验证 JavaScript 或非 JavaScript 的情况。
+
+其他人还发现在两个不同的浏览器中运行程序是有益的，特别是当你开发的 JavaScript 在其中一个能正常运行而另一个中不能正常运行时。而且当添加一个新特性时，最好在所有浏览器中都测试一番相应的 JavaScript 功能。
+
 ## 自习天地
+
+这有些知识需要自己尝试：
+
+  - 当用户置空购物车时界面需要重画将购物车进行隐藏。你可以通过 jQuery UI 的 blind 效果替换吗？
+
+  - 在购物车的每个商品条目后添加一个按钮。当点击按钮时调用相应的 action 减少商品条目数量，如果商品数量减少至零时将其从购物车中删除。先不使用 Ajax 的方式实现，然而再使用 Ajax 的方式。
 
 ****
 
