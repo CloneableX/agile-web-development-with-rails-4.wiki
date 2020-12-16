@@ -368,6 +368,115 @@ $('#cart').html("<%= escape_javascript render(@cart) %>")
 
 ## 迭代 F3：改变高亮
 
+Rails 包含了许多 JavaScript 库。其中之一是 jQuery UI 库，它可以让你装饰网站界面，产生相应的视觉效果。其中一种效果是著名的 Yellow Fade Technique。这种技术可以将浏览器中的元素高亮显示，默认情况下它将背景色刷新为黄色，然后再逐渐隐藏回复为白色。我们可以看见下图就是 Yellow Fade Technique 应用在购物车上的效果，图片在最后恢复显示原先的购物车。用户点击 Add to Cart 按钮，商品数量会变化为 2，并且相应的行也会闪烁高亮。几秒钟后它将会回复原来的背景色。
+
+![Our cart with the Yellow Fade Technique.png](https://i.loli.net/2020/12/16/7dADascyRNeGinw.png)
+
+安装 jQuery UI 库十分简单。首先在 Gemfile 中添加一行代码。
+
+```txt
+// Gemfile
+
+gem 'jquery-rails'
+// Here's new line
+gem 'jquery-ui-rails'
+```
+
+在运行 `bundle install` 命令后就安装完成。
+
+`bundle install`
+
+在命令运行完成后重启服务。
+
+现在我们已经拥有了可以在应用中使用的 jQuery UI 库，我们要修改一下以展示我们需要的效果。我们通过在 app/asserts/javascripts/application.js 中添加代码实现。
+
+```js
+// app/asserts/javascripts/application.js
+
+// This is a manifest file that'll be compiled into application.js, which will include all the files
+// listed below.
+//
+// Any JavaScript/Coffee file within this directory, lib/assets/javascripts, vendor/assets/javascripts,
+// or any plugin's vendor/assets/javascripts directory can be referenced here using a relative path.
+//
+// It's not advisable to add code directly here, but if you do, it'll appear at the bottom of the
+// compiled file.
+//
+// Read Sprockets README (https://github.com/rails/sprockets#sprockets-directives) for details
+// about supported directives.
+//
+//= require jquery
+
+// Here's new line
+//= require jquery-ui/effects/effect-blind
+
+//= require jquery_ujs
+//= require turbolinks
+//= require_tree .
+```
+
+我们可以看看 97 页的 asserts/stylesheets/application.css 文件。它与上面的 js 文件非常相似，不过它是一个样式表而上面的文件是一个 JavaScript。要注意的是这行代码使用是点符号而不是下划线，要知道并不是所有的插件库作者都使用相同的命名约定。
+
+让我们利用这个三方库向购物车添加上面所描述的高亮效果。只要购物车中的商品被更新（无论是新增的商品还是增加了数量）都改变它的背景色。就算整个页面没有刷新，这样也可以让用户更加清楚哪里发生了变化。
+
+我们要解决的第一个问题是如何区分最近在购物车中更新的是哪个商品。目前，每个商品都只是单纯的 `<tr>` 元素。我们需要通过一种方式标识最近修改的那个。这个工作需要在 LineItemsController 中处理。并且将当前商品赋值给一个实例变量，然后依据此方式传递给相应的模板。
+
+```ruby
+# app/controllers/line_item_controller.rb
+
+def create
+  product = Product.find(params[:product_id])
+  @line_item = @cart.add_product(product.id)
+
+  respond_to do |format|
+    if @line_item.save
+      format.html { redirect_to store_url }
+
+      # Here's new line
+      format.js { @current_item = @line_item }
+      format.json { render :show, status: :created, location: @line_item }
+    else
+      format.html { render :new }
+      format.json { render json: @line_item.errors, status: :unprocessable_entity }
+    end
+  end
+end
+```
+
+在 \_line\_item.html.erb partial 中，我们可以校验正在渲染的商品是否就是修改的那个。如果是的话，我们将其 id 标记为 current_item。
+
+```html
+<!-- app/views/line_items/_line_item.html.erb -->
+
+<!-- Here's new block -->
+<% if line_item == @current_item %>
+  <tr id="current_item">
+<% else %>
+  <tr>
+<% end %>
+  <td><%= line_item.quantity %>&times;</td>
+  <td><%= line_item.product.title %></td>
+  <td class="item_price"><%= number_to_currency(line_item.total_price) %></td>
+  <td class="item_remove_button"><%= button_to 'Remove Item', line_item, method: :delete, data: { confirm: 'Are you sure?' } %></td>
+</tr>
+```
+
+作为两个主要修改的结果，最后更新的 `<tr>` 元素将被标记为 `id="current_item"`。现在我们只需要让 JavaScript 改变相应商品的背景色，再逐渐回复原本的背景色，这样便可以抓住别人的眼球。我们在 create.js.erb 模板中处理这些逻辑。
+
+```js
+// app/views/line_items/create.js.erb
+
+$('#cart').html("<%= escape_javascript render(@cart) %>");
+
+// Here's new line
+$('#current_item').css({'background-color':'#88ff88'}).
+  animate({'background-color':'#114411'}, 1000);
+```
+
+可以看到我们通过向 $ 函数传递 `'#current_item'` 参数区分出我们想应用显示效果的浏览器元素的。接着我们调用 css() 方法设置初始的背景色，接着调用 animate() 方法将背景色在 1000 毫秒过渡回原来的颜色，通常相当于 1 秒钟的时间。
+
+完成修改后，点击任意的 Add to Cart 按钮，你会看见购物车中的商品颜色在回复为原始颜色之前将显示为亮绿色。
+
 ## 迭代 F4：隐藏空购物车
 
 ## 迭代 F5：使图片可点击
