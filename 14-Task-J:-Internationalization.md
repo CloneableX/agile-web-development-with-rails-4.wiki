@@ -634,7 +634,7 @@ end
 
 .locale {
   float: right;
-  margin: 1.6em 0.4em;
+  margin: -0.25em 0.1em;
 }
 ```
 
