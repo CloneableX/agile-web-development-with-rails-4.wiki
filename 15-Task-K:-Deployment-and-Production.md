@@ -1,4 +1,4 @@
-部署一直都被视作一个应用的幸福时刻。当亲手将自己精心制作的代码上传至服务器，而且还有千千万万的人将使用它。猜想已经摆好了庆功宴就等我们回去了。一段时间后，我们制作的应用也将被载入 Wired 杂志，一夜之间我们就在极客社区中名声大噪。
+部署一直都被视作一个应用的幸福时刻。因为亲手将自己精心制作的代码上传至服务器，而且还有千千万万的人将使用它。此时应该已经摆好了庆功宴就等我们回去了。一段时间后，我们制作的应用也将被载入 Wired 杂志，一夜之间我们就在极客社区中名声大噪。
 
 不过部署应用是需要一些计划以帮助我们可以更加顺畅和重复进行部署工作的。
 
@@ -6,7 +6,7 @@
 
 ![Application deployment road map.png](https://i.loli.net/2020/12/28/DuXAlLCo1Ig5cVR.png)
 
-部署时，上述所有工作将在一台机器上完成，我们会通过一台物理隔离的机器操作 web 服务器完成所有工作。在图示中，用户机器在中心，左边是 WEBRick web 服务器。这台服务器操作的是 SQLite3、需要安装的 gem 和应用代码。现在你的代码可能还没有放置在 Git 中，不过没有关系，在本意的最后应用代码和使用到的 gem 都会被推送至 Git。
+部署时，上述所有工作将在一台机器上完成，我们会通过一台物理隔离的机器操作 web 服务器完成所有工作。在图示中，用户机器在中心，左边是 WEBRick web 服务器。这台服务器操作的是 SQLite3、需要安装的 gem 和应用代码。现在你的代码可能还没有放置在 Git 中，不过没有关系，在本章的最后应用代码和使用到的 gem 都会被推送至 Git。
 
 此 Git 仓库也将复制到生产服务器中，生产服务器可以是另一台机器，不过目前没有必要。服务器中将会运行一个由 Apache httpd 和 Phusion Passenger 组成的服务。而代码将访问可能部署于第四台机器的 MySQL 数据库。
 
@@ -30,7 +30,7 @@
 >
 > 而且本章描述的技术都是在 Linux 或 Mac OS X 环境中使用。
 
-但是 web 环境又是调试需要并发的环境。一些 web 服务，比如 Apache、Lighttpd 和 Zeus 都可以同时处理多个请求，基于成百上千个请求。一个单线程基于 Ruby 的 web 服务不可能处理这样的情况。幸运的是，它也并不是必须要处理这样的情况。实际上我们在生产环境中是将 Rails 应用通过前置服务器方式部署，让类似 Apache 的工具处理来自客户端的请求。然后再通过 Passenger 使用 HTTP 代理向几个应用进程中的一个发送请求即可。
+但是 web 环境又格外需要并发环境。一些 web 服务，比如 Apache、Lighttpd 和 Zeus 都可以同时处理多个请求，基于成百上千个请求。一个单线程的基于 Ruby 的 web 服务不可能处理这样的情况。幸运的是，它也并不是必须要处理这样的情况。实际上我们在生产环境中是将 Rails 应用通过前置服务器方式部署，让类似 Apache 的工具处理来自客户端的请求。然后再通过 Passenger 使用 HTTP 代理向几个应用进程中的一个发送请求即可。
 
 ### 配置第二台机器
 
@@ -74,7 +74,7 @@ passenger-install-apache2-module
 
 如果必要的依赖没有安装成功，稍后的命令会告知如何处理。比如在 Ubuntu 13.04 系统中，你会发现需要先安装 libcurl4-openssl-dev、apache2-prefork-dev、libapr1-dev 及 libaprutil1-dev。如果出现类似问题，按照提供的步骤进行，然后再尝试 Passenger 的安装命令。
 
-如果依赖都正常安装，此命令将使大量源文件被编译，以及许多配置文件被更新。在此过程中，我们还会被告知需要修改 Apache 的配置。首先需要允许构建新的 module，也将包括添加如下代码至 Apache 配置中。（注意：Passenger 会告知你将一些代码拷贝至此文件中，那就按提示建议进行，还要使用下面的代码。我们已经略去了 `LoadModule` 路径以适应文章展示。你还需要确认 Passenger 提供的相应路径。）
+如果依赖都正常安装，此命令将使大量源文件被编译，以及许多配置文件被更新。在此过程中，我们还会被告知需要修改 Apache 的配置。首先需要允许构建新的 module，也将包括添加如下代码至 Apache 配置中。（注意：Passenger 会告知你将一些代码拷贝至此文件中，那就按提示建议进行，不要使用下面的代码。我们已经略去了 `LoadModule` 路径以适应文章展示。你还需要确认 Passenger 提供的相应路径。）
 
 ```text
 LoadModule passenger_module /home/rubys/.rvm/.../ext/apache2/mod_passenger.soPassengerRoot /home/rubys/.rvm/gems/ruby-2.0.0-p0/gems/passenger-4.0.1PassengerDefaultRuby /home/rubys/.rvm/wrappers/ruby-2.0.0-p0/ruby
@@ -99,8 +99,17 @@ apachectl -V | grep SERVER_CONFIG_FILE
 
 接着是部署应用。上一步骤需要在每个服务器中都进行一次，而现在的步骤需要在每个应用中都操作一次。将主机名和应用文件夹路径填写在下列 `ServerName` 配置中：
 
-```text
-# TODO
+```html
+<VirtualHost *:80>
+  ServerName depot.yourhost.com
+  DocumentRoot /home/rubys/deploy/depot/public/
+  <Directory /home/rubys/deploy/depot/public>
+    AllowOverride all
+    Options -MultiViews
+    Order allow,deny
+    Allow from all
+  </Directory>
+</VirtualHost>
 ```
 
 `DocumentRoot` 是设置 Rails 应用中的公共路径，所以需要将公共路径设置为可读。
@@ -149,16 +158,20 @@ apachectl -V | grep SERVER_CONFIG_FILE
 
 ### 使用 MySQL 作为数据库
 
-SQLite 官网已经明确地表述了该数据库擅长及不擅长的领域。其中特别说到 SQLite 不适合高数据量、高并发的网站。不过我们是希望自己的网站能够成为合格的网站的。
+SQLite 官网已经明确地表述了该数据库擅长及不擅长的领域。其中特别说到 SQLite 不适合高数据量、高并发的网站，但我们的网站恰恰是 SQlite 不擅长的领域。
 
-不过除了 SQLite 外还有大量免费并适于商业使用的选择。我们打算使用 MySQL。通过 Linux 自带的包管理工具即可获得，而 MySQL 网站已经为 OS X 提供了相应的安装包。
+其实除了 SQLite 外还有大量免费并适于商业使用的选择。我们打算使用 MySQL。通过 Linux 自带的包管理工具即可获得，而且 MySQL 网站已经为 OS X 提供了相应的安装包。
 
 Mac OS X ver. 10.7(x86, 64-bit). DMG Archive 版本在 10.8 的系统上能正常运转。如果你不想登录通过页面底部的链接可以直接下载。
 
 除了安装 MySQL 数据库外，也需要在 Gemfile 中添加 mysql gem 依赖。
 
 ```
-# TODO
+# Gemfile
+
+group :production do
+  gem 'mysql2'
+end
 ```
 
 将 mysql gem 依赖配置在 `production` 分组中是为了在开发和测试环境运行时不会加载它。如果你需要，也可以将 sqlite3 依赖分别配置在 `development` 和 `test` 分组中。
@@ -178,17 +191,33 @@ EXIT;
 
 config/database.yml 包含了连接的数据库信息。其中有三个部分，每个部分分别是开发、测试和生产环境的数据库配置。生产环境的配置有如下部分：
 
-```
-# TODO
+```yml
+# config/database.yml
+
+production:
+  adapter: sqlite3
+  database: db/production.sqlite3
+  pool: 5
+  timeout: 5000
 ```
 
 我们要将此部分配置替换为：
 
-```
-# TODO
+```yml
+# config/database.yml
+
+production:
+  adapter: mysql2
+  encoding: utf8
+  reconnect: false
+  database: depot_production
+  pool: 5
+  username: depot
+  password: 123456
+  host: localhost
 ```
 
-记得修 `username`、`password` 和必要的数据库连接属性。
+记得修改 `username`、`password` 和必要的数据库连接属性。
 
 ### 加载数据库
 
@@ -198,7 +227,7 @@ config/database.yml 包含了连接的数据库信息。其中有三个部分，
 
 两种可能中的其中一定会发生。如果一切正常你将看见成功结果的输出。
 
-如果有一些错误信息输出，也还要慌张。可能只是因为一些简单的配置问题，可以按如下建议排查：
+如果有一些错误信息输出，也不要慌张。可能只是因为一些简单的配置问题，可以按如下建议排查：
 
   - 检查 database.yml 中 production 部分的数据库名称。它应该与你创建的数据库名称一致（可以通过 mysqladmin 或其他的数据库管理工具查看）。
 
@@ -217,19 +246,19 @@ config/database.yml 包含了连接的数据库信息。其中有三个部分，
 
   - 如果你可以通过命令行创建表，而 `rake db:migrate` 命令依然失败，请再仔细检查 database.yml 文件。如果文件中有 `socket:` 项配置，尝试将此配置注释。
 
-  - 如果错误信息是「No such file or directory...」，并且其中的文件名是 mysql.sock，就意味着 Ruby MySQL 库无法找到 MySQL 数据库。此错误出现有两种可能，一是在安装数据库前你已经将安装了相关库，另一种是你是通过二进制文件安装的库，此方式会导致相关库对 MySQL 数据库的 socket 文件是猜测的错误的地址。想修复此问题，需要重新安装 Ruby MySQL 库。如果不是这个问题，就请再次检查 database.yml 文件中的 `socket:` 配置是否为系统中 MySQL socket 的正确地址。
+  - 如果错误信息是「No such file or directory...」，并且其中的文件名是 mysql.sock，就意味着 Ruby MySQL 库无法找到 MySQL 数据库。此错误出现有两种可能，一是在安装数据库前你已经将安装了相关库，另一种是你是通过二进制文件安装的库，此方式会导致相关库对 MySQL 数据库的 socket 文件是猜测的错误地址。想修复此问题，需要重新安装 Ruby MySQL 库。如果不是这个问题，就请再次检查 database.yml 文件中的 `socket:` 配置是否为系统中 MySQL socket 的正确地址。
 
   - 如果错误是「Mysql not loaded」，表示运行的 Ruby MySQL 库是旧版的。Rails 的最低版本为 2.5。
 
-  - 还有些读者遇到的错误是「Client does not support authentication protocol requested by server; consider upgrading MySQL client」。要解决这个 MySQL 版本与访问库版本不一致的问题可以根据 [`http://dev.mysql.com/doc/mysql/en/old-client.html`](http://dev.mysql.com/doc/mysql/en/old-client.html) 的步骤解，然后输入 MySQL 命令，比如 `set password for 'some_user'@'some_host'=OLD_PASSWORD('newpwd');`。
+  - 还有些读者遇到的错误是「Client does not support authentication protocol requested by server; consider upgrading MySQL client」。要解决这个 MySQL 版本与访问库版本不一致的问题可以根据 [`http://dev.mysql.com/doc/mysql/en/old-client.html`](http://dev.mysql.com/doc/mysql/en/old-client.html) 的步骤解决，然后输入 MySQL 命令，比如 `set password for 'some_user'@'some_host'=OLD_PASSWORD('newpwd');`。
 
   - 如果是在 Windows 的 Cygwin 中使用 MySQL，并且指定主机为 localhost 可能会出现问题，可以尝试替换为 127.0.0.1。
 
-  - 最后，可能会以 database.yml 的格式上出现问题。YAML 库读取此此类文件时对 tab 字符十分敏感。如果文件中包含了 tab 字符，就可以出问题。（你想想自己选择 Ruby 而不是 Python 是不是因为不喜欢 Python 中的有意义的空格符？）。
+  - 最后，可能会因 database.yml 的格式上出现问题。YAML 库读取此类文件时对 tab 字符十分敏感。如果文件中包含了 tab 字符，就会导致问题。（你想想自己选择 Ruby 而不是 Python 是不是因为不喜欢 Python 中的有意义的空格符？）。
 
 回到 `rake db:setup` 命令，许多时候都可能需要确认是否配置出现问题。
 
-虽然听起来很可怕，但也还要过度担心。事实上，数据库连接多数时候都如同魔咒一般，一旦 Rails 正常与数据库连接上就不用再为其担心。
+虽然听起来很可怕，但也不要过度担心。事实上，数据库连接多数时候都如同魔咒一般，一旦 Rails 正常与数据库连接上就不用再为其担心。
 
 现在，应用已经正常运行。这与为一个用户运行并没有区别，只有当拥有一些并发用户或者大量数据时才会有所区别。
 
@@ -264,7 +293,7 @@ cat ~/.ssh/i8d_dsa.pub >> ~/.ssh/authorized_keys
 
 在自己的机器中通过 `ssh` 测试，通过这些操作后将会确认你的 known_hosts 文件已经被更新。
 
-现在还胡最后一件事需要处理，Capistrano 将在应用路径和 Rails 之路径间创建一个 current 文件夹，此文件夹将包含 public 子文件夹。也就是说，如果你在控制自己的服务器或者在共享主机的控制面板中，就需要调整 httpd.conf 文件中的 DocumentRoot 和 Directory。
+现在还有最后一件事需要处理，Capistrano 将在应用路径和 Rails 路径之间创建一个 current 文件夹，此文件夹将包含 public 子文件夹。也就是说，如果你在控制自己的服务器或者在共享主机的控制面板中，就需要调整 httpd.conf 文件中的 DocumentRoot 和 Directory。
 
 ```
 DocumentRoot /home/rubys/deploy/depot/current/public/
@@ -282,7 +311,9 @@ DocumentRoot /home/rubys/deploy/depot/current/public/
 首先就是通过 Capistrano 将 Gemfile 进行修改。
 
 ```text
-# TODO
+# Gemfile
+
+gem 'rvm-capistrano', group: :development
 ```
 
 所有的用户都需要去除此行注解，RVM 用户需要添加 `rvm-` 字符。
@@ -332,13 +363,83 @@ git push origin master
 通过输出信息可以看出 Capistrano 创建了两个文件。第一个文件 Capfile，它是 Rakefile 的相似品。你要将其中的一行代码去除注释，完成此工作后就不同需要接触此文件了。
 
 ```text
-# TODO
+# Capfile
+
+load 'deploy'
+# Uncomment if you are using Rails' asset pipeline
+#START_HIGHLIGHT
+load 'deploy/assets'
+#END_HIGHLIGHT
+load 'config/deploy' # remove this line to skip loading any of the default tasks'
 ```
 
 第二个文件是 config/deploy.rb，它包含了部署应用的方法。Capistrano 向我们提供的是这个文件的最小版本，下面是此文件的完全版，你可以下载并使用它。
 
 ```ruby
-# TODO
+# config/deploy.rb
+
+#---
+# Excerpted from "Agile Web Development with Rails",
+# published by The Pragmatic Bookshelf.
+# Copyrights apply to this code. It may not be used to create training material,
+# courses, books, articles, and the like. Contact us if you are in doubt.
+# We make no guarantees that this code is fit for any purpose.
+# Visit http://www.pragmaticprogrammer.com/titles/rails4 for more book information.
+#---
+require 'bundler/capistrano'
+
+# be sure to change these
+set :user, 'rubys'
+set :domain, 'depot.pragprog.com'
+set :application, 'depot'
+
+# adjust if you are using RVM, remove if you are not
+set :rvm_type, :user
+set :rvm_ruby_string, 'ruby-2.0.0-p247'
+require 'rvm/capistrano'
+
+# file paths
+set :repository,  "#{user}@#{domain}:git/#{application}.git" 
+set :deploy_to, "/home/#{user}/deploy/#{application}" 
+
+# distribute your applications across servers (the instructions below put them
+# all on the same server, defined above as 'domain', adjust as necessary)
+role :app, domain
+role :web, domain
+role :db, domain, :primary => true
+
+# you might need to set this if you aren't seeing password prompts
+# default_run_options[:pty] = true
+
+# As Capistrano executes in a non-interactive mode and therefore doesn't cause
+# any of your shell profile scripts to be run, the following might be needed
+# if (for example) you have locally installed gems or applications.  Note:
+# this needs to contain the full values for the variables set, not simply
+# the deltas.
+# default_environment['PATH']='<your paths>:/usr/local/bin:/usr/bin:/bin'
+# default_environment['GEM_PATH']='<your paths>:/usr/lib/ruby/gems/1.8'
+
+# miscellaneous options
+set :deploy_via, :remote_cache
+set :scm, 'git'
+set :branch, 'master'
+set :scm_verbose, true
+set :use_sudo, false
+set :normalize_asset_timestamps, false
+set :rails_env, :production
+
+namespace :deploy do
+  desc "cause Passenger to initiate a restart"
+  task :restart do
+    run "touch #{current_path}/tmp/restart.txt"
+  end
+
+  desc "reload the database with seed data"
+  task :seed do
+    deploy.migrations
+    run "cd #{current_path}; rake db:seed RAILS_ENV=#{rails_env}"
+  end
+end
 ```
 
 不过需要修改几个属性，让信息与我们的应用匹配。需要修改的有 `:user`、`:domain` 和 `:application` 几项。`:repository` 需要填写之前我们放置在 Git 中代码的地址。`:deploy_to` 为之前让 Apache 可以查找到的应用的 `public` 路径。
@@ -477,7 +578,7 @@ config.logger = Logger.new(config.paths['log'].first, 10, 10.megabytes)
 
   - 如果有多名人员进行合作开发，将数据库的详细配置信息放置在配置管理系统中好像不太合适（特别是密码）。为了解决这个问题，将完整的 database.yml 拷贝至 shared 路径，并且编写 Capistrano 任务在每次部署时都将文件拷贝至 current 路径中。
 
-  - 这章主要关注平稳、尝试和正确，或许还有一些保守开发选择，不过在此领域已经有了许多大胆的创新。Capistrano 和 Git 也出现了一些争论，每个相关领域都出现了竞争，下面就是一些树相关方法：
+  - 这章主要关注平稳、尝试和正确，或许还有一些保守开发选择，不过在此领域已经有了许多大胆的创新。Capistrano 和 Git 也出现了一些争论，每个相关领域都出现了竞争，下面就是一些相关方法：
 
     - 尝试使用 rbenv 和 ruby-build 替换 rvm
 
