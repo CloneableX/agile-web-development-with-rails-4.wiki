@@ -223,39 +223,321 @@ model 对象也重定义了 Ruby 的 `id()` 和 `hash()` 方法，用于展示 m
 
 ### 指定 Model 之间的关系
 
+Active Record 支持三种表之间的关联关系，分别是一对一、一对多和多对多。你可能在 model 中添加相应的声明表述相应关系，分别是 `has_one`、`has_many`、`belongs_to` 和 `has_and_belongs_to_many`。
+
 #### 一对一关系
+
+一对一关系（更多情况下被叫做一对零或一关系）是通过表中数据的存储外键，通过外键关联其他表的最多一条数据的情况。这种关系在订单和发票间会发生，通常情况下一个订单最多有一张发票。
+
+![one to one](https://i.loli.net/2021/01/23/wjHYC2PL9sfmAaZ.png)
+
+如图所示，在 Rails 应用中我们在 Order model 中添加了 `has_one` 声明，在 Invoice model 中添加了 `belongs_to` 声明。
+
+图示中还展示了一个重要的规则，一般情况下拥有 `belongs_to` 声明的 model 对应表为拥有外键的一方。
 
 #### 一对多关系
 
+通过一对多关系可以处理集合对象。比如，一个订单可能含有多个购买商品。在数据库中，所有属于订单的购买商品数据都含有指向订单的外键。
+
+![one to many](https://i.loli.net/2021/01/23/ikpoF7emMWfGO4L.png)
+
+在 Active Record 中，父对象（也就是逻辑上包含集合对象的对象）通过 `has_many` 声明与子表的关系，而子表通过 `belongs_to` 指向父表。在上述例子中，LineItem 类 `belongs_to :order`，而 orders 表 `has_many :line_item`。
+
+需要再次注意，因为购买商品数据包含外键，所以它拥有 `belongs_to` 声明。
+
 #### 多对多关系
+
+最后我们需要对商品进行分类。一件商品可以属于多个分类，一个分类也可以包含多个商品，这就是一个多对多的例子。每一方都可能包含另一方的数据集合。
+
+![many to many](https://i.loli.net/2021/01/23/k4QJIMxUC9dqcSn.png)
+
+在 Rails 中我们可以通过向相关的 model 都添加 `has_and_belongs_to_many` 声明表述这种关系。
+
+多对多是一种对称关系，相互连接的表都通过 habtm 声明了它们之间的关系。
+
+Rails 是通过中间表实现多对多关系的，中间表包含了连接两个目标表的外键。Active Record 默认将目标表名字按字母排序连接形成中间表名称。在上述例子中，我们将 categories 表与 products 表组合，所以 Active Record 将中间表取名为 categories_products。
+
+我们也可以直接定义中间表名。在 Depot 中，Products 与 Carts 或 Orders 表结合形成 LineItems。自定义中间表的方式给了我们向其添加属性的能力，比如此例子中 LineItems 的 quantity 属性。
+
+现在我们已经了解了关系数据定义的知识，你自然会希望能够访问数据库的数据，所以接下来我们将介绍相关知识。
 
 ## 创建、读取、更新及删除（CRUD）
 
+无论是 SQLite 还是 MySQL 都是通过 Structure Query Language（SQL）访问数据库。Rails 会为你处理 SQL，但你也可以决定由自己处理。就如你所理解的一样，你完全可以编写 SQL 语句交由数据库执行。
+
+如果你对 SQL 已经熟悉，阅读本节时你只需要注意 Rails 提供了哪些方式替换 SQL 语法，比如 `select`，`from`，`where`，`group by` 等等。如果你对 SQL 尚不熟悉，Rails 的优势可以让你暂缓对相关知识的了解，当你真正需要通过 SQL 访问数据库时再学习。
+
+在本节中，我们将以 Depot 中的 Order model 作为例子讲解，然后通过 Active Record 方法完成创建、读取、更新和删除这四种基本的数据库操作。
+
 ### 创建新数据
+
+Rails 通过类表现数据库的表，而使用对象表示一条数据，按照这种类比方式，想在表中创建一条数据时就需要按相应的类创建对象。只要调用 `Order.new()` 方法即可创建表示 orders 表的新数据，然后再将数据填充至对象的属性中（对应的就是数据库中的列）。最后再通过对象的 `save()` 方法将订单存储至数据库中，如果没有调用 `save()` 方法，订单数据只会存在于本地内存中。
+
+```ruby
+an_order = Order.new
+an_order.name = "Dave Thomas"
+an_order.email = "dave@example.com"
+an_order.address = "123 Main St"
+an_order.pay_type = "check"
+an_order.save
+```
+
+Active Record 构造器可以接收 block。如果传递 block 作为参数，block 中可以填写创建订单时的数据。这种方式在你想创建和存储订单而不想创建相应的局部变量时十分有用。
+
+```ruby
+Order.new do |o|
+  o.name = "Dave Thomas"
+  #...
+  o.save
+end
+```
+
+最后 Active Record 构造器也接收 hash 属性值作为参数。每一对 hash 数据都表示将数据填充至 key 表示的属性，在将 HTML 表单存储至数据库时这种方式格外有效。
+
+```ruby
+an_order = Order.new(
+  name: "Dave Thomas",
+  email: "dave@example.com",
+  address: "123 Main St",
+  pay_type: "check")
+an_order.save
+```
+
+需要注意的是，在上述所有例子中我们都没有为新建数据设置 id 属性的值。因为 Active Record 默认情况下会为主键设置唯一整型数值。随后我们可以通过属性值查找数据。
+
+```ruby
+an_order = Order.new
+an_order.name = "Dave Thomas"
+#...
+an_order.save
+puts "The ID of this order is #{an_order.id}"
+```
+
+`new()` 构造方法在内存中创建了一个新的 Order 对象，所以必须记住要将它存储至数据库。不过 Active Record 提供了一个更加方便的方法 `create()`，它会将 model 对象实例化并存储至数据库中。
+
+```ruby
+an_order = Order.create(
+  name: "Dave Thomas",
+  email: "dave@example.com",
+  address: "123 Main St",
+  pay_type: "check")
+```
+
+你也可以向 `create()` 方法传递成数组的 hash 值，此方法将会在数据库中创建多条数据，并返回相应的 model 对象数组。
+
+```ruby
+orders = Order.create([
+  { name: "Dave Thomas",
+    email: "dave@example.com",
+    address: "123 Main St",
+    pay_type: "check"
+  },
+  { name: "Andy Hunt",
+    email: "andy@example.com",
+    address: "456 Gentle Drive",
+    pay_type: "po"
+  }
+])
+```
+
+`new()` 和 `create()` 方法接收 hash 数据的原因都是方便可以直接从表单数据构造 model 对象。
+
+`@order = Order.new(order_params)`
+
+如果你觉得上面这行代码看起来十分熟悉，那是因为你之前就见过它。在 Depot 的 orders_controller.rb 中它就曾出现过。
 
 ### 读取已存在的数据
 
+如果想从数据库中读取关注的数据就需要向 Active Record 提供相应的条件，接着它就会返回符合相应条件的数据对象。
+
+查找数据最简单的方法就是通过主键。每个 model 类都支持 `find()` 方法，它接收一个或多个主键参数。如果提供一个主键参数，方法会返回相应的一条数据对象（或者抛出 ActiveRecord::RecordNotFound 异常）。如果提供多个主键参数，`find()` 方法将返回符合条件的一组对象。要注意，在本示例中 RecordNotFound 异常会在提供的 ID 不存在时被抛出（所以如果方法没有抛出异常表示返回的数组长度与传递的主键数量一致）。
+
+```ruby
+an_order = Order.find(27)  # find the order with id == 27
+# Get a list of product ids from a form, then
+# find the associated Products
+product_list = Product.find(params[:product_ids])
+```
+
+通常情况下除了基于主键获取数据的方式之外，你还会有通过其他条件查询的需求，而 Active Record 提供了其他方法供你通过更加复杂的条件查询。
+
 ### SQL 和 Active Record
+
+举例说明一下 Active Record 如何转换 SQL，当我们向 `where()` 方法传递字符串作为条件时就相当于调用了 SQL 的 where 语法。比如，查找 Dave 的所有支付类型为 po 的订单，我们可以使用下列方式：
+
+`pos = Order.where("name = 'Dave' and pay_type = 'po'")`
+
+> **David 提问：抛出或不抛出异常？**
+>
+> 当你使用一个通过主键驱动的查询器时，你便可以查找到指定的数据，也就是说你期望它是存在的。`Person.find(5)` 就是关于 people 表的这种表达，也就是我们需要 ID 为 5 的数据。如果方法调用失败，也许 ID 为 5 的记录被删除，这就是一种异常情况。这种情况会交由异常处理，所以 Rails 将抛出 RecordNotFound 异常。
+>
+> 另一方面，查询器通过条件查找匹配的数据，所以 `Person.where(name: 'Dave').first` 等同于告诉数据库（可以将其看作黑盒）「给我第一个叫做 Dave 的人的数据」。这里展示的是另一种检索方式，我们不需要预先确定自己会获得一个结果，当前的结果集完全可能是空的。因此，当用于单个数据的查询器返回 nil，用于多条数据的查询器返回空数组都是十分正常的，它们并不会进行异常形式的回应。
+
+返回结果将是包含所有条件的 ActiveRecord::Relation 对象数据，每一个对象都包含了一个 Order 对象。
+
+如果查询条件已经被预定义的话更好，不过在客户名称被明确设置的情况下我们要如何处理它（或许数据来自 web 表单）？一种方式是将变量值替换至条件字符串中。
+
+```ruby
+# get the name from the form
+name = params[:name]
+# DON't DO THIS!!!
+pos = Order.where("name= '#{name}' and pay_type = 'po'")
+```
+
+就如同注释建议的一样，这种方式并不好。为什么？因为它为 SQL 侵入攻击创造了条件，在 265 页生成的 Rails Guides 中有更加详细的描述。同理，我们可以认为将外部数据直接替换 SQL 语句条件相当于向外界直接暴露整个数据库。
+
+相比之下，较安全的方式是通过动态 SQL 的方式让 Active Record 处理它。这样做是让 Active Record 创建适当的 SQL，对 SQL 侵入攻击免疫。让我们看看要如何处理。
+
+如果我们向 `where()` 传递多个参数，Rails 会将第一个参数作为生成 SQL 的模板。在 SQL 中，我们可以嵌入占位符，它将在运行时被数据余下的数据替换。
+
+指定占位符的一种方式是在 SQL 中插入问号。第一个问号由数组的第二个元素替换，下一个问号则由第三个元素替换等等。比如，我们按如下方式重写上述查询语句：
+
+```ruby
+name = params[:name]
+pos = Order.where(["name= ? and pay_type= 'po'", name])
+```
+
+占位符也可以使用命名式的，通过将占位符替换为 `:name` 这种形式实现，不过这种方式需要提供相应的 hash 键值对实现。
+
+```ruby
+name = params[:name]
+pay_type = params[:pay_type]
+pos = Order.where("name = :name and pay_type = :pay_type",
+                  pay_type: pay_type, name: name)
+```
+
+我们还可以更进一步。因为 params 本身就是一种高效的 hash，所以我们也可以将它完全作为参数传入。如果有一个表单是用于输入查询条件的，便可以直接使用来自表单的 hash 值。
+
+```ruby
+pos = Order.where("name = :name and pay_type = :pay_type", params[:order])
+```
+
+当然还可以更加简化。如果我们只是将 hash 作为参数，Rails 会将 hash 的键作为列名，而 hash 值作为查询匹配的值。所以将之前的代码简化之后如下：
+
+```ruby
+pos = Order.where(params[:order])
+```
+
+使用上一种条件查询方式需要小心，因为它将所有的键值对都作为匹配条件传入了。而另一种方法可以使查询参数更加明确。
+
+```ruby
+pos = Order.where(name: params[:name],
+                  pay_type: params[:pay_type])
+```
+
+不论你使用的是哪种占位符，Active Record 都可以处理妥善，并将查询条件值替换至 SQL 中。使用这种方式的动态 SQL，Active Record 将使你免于 SQL 侵入攻击。
 
 ### 使用 Like 语法
 
+我们常常会按下面代码一样在查询条件中使用 like 语法。
+
+```ruby
+# Doesn't work
+User.where("name like '?%'", params[:name])
+```
+
+Rails 并不会将此 SQL 转换为条件，也不会懂得将姓名值替换至字符串中。最终，它可能会在 name 参数值的周围添加引号。正确的做法应该是构造完整的 like 语法，并将参数传入条件中。
+
+```ruby
+# Works
+User.where("name like ?", params[:name]+"%")
+```
+
+当然，如果这样处理便需要考虑百分符号，它们将出现在 name 参数值的周围，被视作通配符处理。
+
 ### 构建返回记录
 
-#### order
+如今，我们已经知道了如何指定查询条件，接着让我们转换视线，来看看 ActiveRecord::Relation 支持的方法，首先从 `first()` 和 `all()` 开始。
 
-#### limit
+如同你猜想的一样，`first()` 将返回 relation 中的第一条数据，如果 relation 为空将返回 nil。`to_a()` 也是类似的，它将把所有数据转换为数组返回，ActiveRecord::Relation 也支持许多 Array 对象的方法，比如 `each()` 和 `map()`，在调用这两个方法时一般会在后台先调用 `all()`。
 
-#### offset
+要清晰地认识到这并不等同于查询。这些方法只是允许我们通过一些方式改变查询的结果，也就是在调用这些方法前调用其他方法。现在让我们看看这些方法。
 
-#### select
+**order**
 
-#### joins
+SQL 并不会指定数据以某种特定排序返回，除非我们在查询时明确添加了 `order by` 语法。`order()` 方法允许我们在其中添加用于 `order by` 的条件。比如，下面的查询会返回所有 Dave 的订单，然后根据支付类型和购买日期排序（购买日期是使用降序排序）。
 
-#### readonly
+```ruby
+orders = Order.where(name: 'Dave').
+  order("pay_type, shipped_at DESC")
+```
 
-#### group
+**limit**
 
-#### lock
+通过 `limit()` 方法我们可以限制返回的数据数量。一般情况下，当使用限制方法时也会使用排序方法，以保证查询结果的一致性。比如，下列将返回前十个匹配的订单：
+
+```ruby
+orders = Order.where(name: 'Dave').
+  order("pay_type, shipped_at DESC").
+  limit(10)
+```
+
+**offset**
+
+`offset()` 方法与 `limit()` 方法是紧密相关的，它可以指定返回数据从第一行开始的偏移量。
+
+```ruby
+# The view wants to display orders grouped into pages,
+# where each page shows page_size orders at a time.
+# This method returns the orders on page page_num (starting
+# at zero)
+def Order.find_on_page(page_num, page_size)
+  order(:id).limit(page_size).offset(page_num * page_size)
+end
+```
+
+通过 offset 和 limit 结合可以在结果中查询 n 行数据。
+
+**select**
+
+默认情况下 ActiveRecord::Relation 将获取数据库表中所有列的数据，相当于 `select * from ...`。通过 `select()` 方法可以用字符串替换 select 语法中的 `*`。
+
+此方法让我们可以获取表中数据的子集。比如，podcasts 表包含了 title、speaker 和 date 信息，也含有占大量存储的 BLOB 类型的 MP3 数据。如果你只是想创建聊天列表，将每条数据的声音数据加载出来将降低效率，而 `select()` 能让我们选择自己需要加载的数据列。
+
+```ruby
+list = Talk.select("title, speaker, recorded_on")
+```
+
+**joins**
+
+`joins()` 方法通过指定其他表而让基加入默认表中。插入 SQL 的参数处于 model 表名之后，第一个参数的指定条件之前，而且 join 语法是数据库特有的。下列代码将返回名为「Programming Ruby」的购买商品列表。
+
+```ruby
+LineItem.select('li.quantity').
+  where("pr.title = 'Programming Ruby 1.9'").
+  joins("as li inner join products as pr on li.product_id = pr.id")
+```
+
+**readonly**
+
+`readonly()` 方法将使 ActiveRecord::Resource 返回的 Active Record 对象无法被存储回数据库中。
+
+如果我们是通过 `joins()` 或 `select()` 方法获得的结果，这些结果将自动被标记为只读。
+
+**group**
+
+`group()` 方法会向 SQL 添加 `group by` 语法。
+
+```ruby
+summary = LineItem.select("sku, sum(amount) as amount").
+                  group("sku")
+```
+
+**lock**
+
+`lock()` 方法可以接收一个字符串参数。如果我们向其传递字符串，它将形成数据库语法中的一个 SQL 片段，用于指定某个类型的锁。比如，在 MySQL 中，共享锁只向我们提供一行中最后一个版本的数据，用于防止在我们获取数据时有人进行修改。我们将编写一段代码在账户余额充足的情况下进行取款，如下所示：
+
+```ruby
+Account.transaction do
+  ac = Account.where(id: id).lock("LOCK IN SHARE MODE").first
+  ac.balance -= amount if ac.balance > amount
+  ac.save
+end
+```
+
+如果我们没有向 `lock()` 方法传递字符串参数，而是传递 `true`，数据库默认会使用排他锁（通常情况下用于更新操作）。我们通常使用事务消除这种关于锁的需求。
+
+数据库还可以做许多基础查询及可依赖的数据检索，同时也可以做一些数据简化分析。Rails 也提供了用于此功能的方法。
 
 ### 字段统计计算
 
