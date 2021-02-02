@@ -539,29 +539,606 @@ end
 
 数据库还可以做许多基础查询及可依赖的数据检索，同时也可以做一些数据简化分析。Rails 也提供了用于此功能的方法。
 
-### 字段统计计算
+### 字段统计及计算
 
-### 领域
+Rails 也能够对字段进行统计计算。比如，对于订单表我们可以进行下列计算：
 
-### 自己编写 SQL
+```ruby
+average = Order.average(:amount)
+max = Order.maximum(:amount)
+min = Order.minimum(:amount)
+total = Order.sum(:amount)
+number = Order.count
+```
+
+尽管这些都是数据库聚合函数，但它们都在独立于数据库的环境中运行。
+
+这些方法也可以与之前讲解的知识点结合运用。
+
+```ruby
+Order.where("amount > 20").minimum(:amount)
+```
+
+上述函数对数据进行了聚合处理，一般情况下，聚合函数会返回一个结果。例如，生成符合符合某些条件的订单的最小数值。不过，如果你使用了 group 方法就将得到一组结果，每个结果都是按分组条件聚合的数值。比如，下面计算计算每种状态的销售金额：
+
+```ruby
+result = Order.group(:state).maximum(:amount)
+puts result #=> {"TX"=>12345, "NC"=>3456, ...}
+```
+
+在上述代码返回的 hash 结果中，你可以通过分组元素定位相应数值（在此例中是 "TX"，"NC"，....）。你也可以通过 `each()` 方法遍历每条数据，每条数据的值都是聚合函数的结果。
+
+进行分组操作时 `order` 方法和 `limit` 方法也可以结合使用。
+
+```ruby
+result = Order.group(:state)
+               order("max(amount) desc")
+               limit(3)
+```
+
+这段代码并不是独立于数据库的，为了对聚合列进行排序必须在聚合函数中使用 SQLite 语法（本例中是使用 `max`）。
+
+**Scopes**
+
+由于方法的链式调用可能导致方法链过长，所以链式调用的重用成为一个值得关注的问题，而这种情况 Rails 也考虑到了。一个 Active Record scope 可以与一个 Proc 关联，所以有如下讨论：
+
+```ruby
+class Order < ActiveRecord::Base
+  scope :last_n_days, lambda { |days| where('updated < ?', days) }
+end
+```
+
+比如这个 scope 就可以轻松用于查找最后一周的订单。
+
+```ruby
+orders = Order.last_n_days(7)
+```
+
+更简化的 scope 还可以省略参数。
+
+```ruby
+class Order < ActiveRecord::Base
+  scope :checks, -> { where(pay_type: :check) }
+end
+```
+
+scope 当然可以结合使用，查找最后一周通过 check 方式支付的订单就可以如下编写：
+
+```ruby
+orders = Order.checks.last_n_days(7)
+```
+
+这种方式可以提高代码的可读性，书写也方便，而且也可以让代码更加高效。例如前面的示例中就可以将其作为一个单独的 SQL 查询进行处理。
+
+ActiveRecord::Relation 就相当于一个匿名 scope。
+
+```ruby
+in_house = Order.where('email LIKE "%@pragprog.com"')
+```
+
+按上述理论 relation 也可以与 scope 结合使用。
+
+```ruby
+in_house.checks.last_n_days(7)
+```
+
+scope 并没有限制任何 where 条件，我们依然可以对 `limit`、`order` 和 `join` 进行调用。不过要注意 Rails 并不了解如何处理多个 order 或 limit 语句，所以要确保在每个调用链中只使用一次。
+
+在最近的示例中，我们对相应的方法都做了充足的描述。但 Rails 并不满足于这些示例的功能，有些情况需要亲自编制查询语句，Rails 也提供了相关的 API。
+
+**自己编写 SQL**
+
+我们看到的每个方法都提供了完全使用 SQL 语句的相关 API。`find_by_sql()` 可以让我们的应用完全进行控制，此方法只接收一个含有 `select` SQL 语法的参数（或者一组包含 SQL 和占位符数据的参数，就像 `find()` 一样），并且返回一组 model 对象（也可能是空数组）。model 结果中的属性由查询结果的相应字段值填充。通常我们会使用 `select *` 查询所有列，但这里不需要。
+
+```ruby
+orders = LineItem.find_by_sql("select line_items.* from line_items, orders where order_id = orders.id and orders.name = 'Dave Thomas'")
+```
+
+只有查询返回的属性对于 model 对象才是可用的。通过 `attributes()`、`attribute_names()` 和 `attribute_present?()` 方法可以对 model 对象中的属性是否是否可用进行判断。第一个方法返回的是一对属性名称和数值的 hash 键值对，第二个方法返回的是一组名称，如果在 model 对象中指定的属性名称可用的话最后一个方法将返回 `true`。
+
+```ruby
+orders = Order.find_by_sql("select name, pay_type from orders")
+first = orders[0]
+p first.attributes
+p first.attribute_names
+p first.attribute_present?("address")
+```
+
+上述代码将输出下列结果：
+
+```text
+{"name"=>"Dave Thomas", "pay_type"=>"check"}
+["name", "pay_type"]
+false
+```
+
+`find_by_sql()` 也可以根据原生字段创建 model 对象。如果利用 `as xxx` SQL 语法向原生字段提供一个结果集名称，那这个名字也将是属性名称。
+
+```ruby
+items = LineItem.find_by_sql("select *," +
+                             " products.price as unit_price," +
+                             " quantity*products.price as total_price, "+
+                             " products.title as title " +
+                             "from line_items, products " +
+                             "where line_items.product_id = products.id")
+li = items[0]
+puts "#{li.title}: #{li.quantity}x#{li.unit_price} => #{li.total_price}"
+```
+
+我们也可以通过数组的方式向 `find_by_sql()` 传递参数，不过第一个参数是带有占位符的字符串，数组的其他元素可以可以是 hash 数据也可以是数组集合，不过都是用于替换占位符。
+
+```ruby
+Order.find_by_sql(["select * from orders where amount > ?", params[:amount]])
+```
+
+在旧版 Rails 中，大家通常使用 `find_by_sql()`。不过时至今日，所有的功能都已经附加至 `find()` 方法，我们不必再使用这些低级别的方法了。
 
 ### 重载数据
 
+应用中的数据库存在被多个进程访问的可能（或者被多个应用访问），所以有可能获得的 model 对象并不是最新数据，很有可能其他进程已经向数据库写入了新数据。
+
+> **David 提问：但难道 SQL 不会污染代码吗？**
+>
+> 通常开发人员都会使用面向对象的方式映射关系型数据库，其中被讨论最多的问题是如何更高度地进行抽象。一些对象关系映射想完全去除使用 SQL，希望通过面向对象层就解决所有的请求。
+>
+> 但 Active Record 并不是这样想的，它基于 SQL 并不会污染代码或者 SQL 是不好的这种概念，只是在某些情况下会导致代码的冗长。所以我们应该关注的是去除这些导致冗长的语法的需求（亲手编写 `insert` 的十个参数将使程序员十分疲惫），但同时也要为复杂的查询保留相应的表达方式，SQL 就是用于完美解决这些复杂的查询。
+>
+> 所以当你使用 `find_by_sql()` 处理性能瓶颈或复杂的查询时不要内疚。为了高效且愉快的编写代码请开始使用面向对象的接口，而在你真正需要手写 SQL 时再亲自学习和了解。
+
+一般情况下这种问题都是通常事务处理（如同在 304 页描述的一样）。不过到时需要手动刷新 model 对象，Active Record 此方式进行了简化，只要调用 `reload()` 方法对象的属性将会从数据库中刷新。
+
+```ruby
+stock = Market.find_by(ticker: "RUBY")
+loop do
+  puts "Price = #{stock.price}"
+  sleep 60
+  stock.reload
+end
+```
+
+实际生产中 `reload()` 很少在单元测试的环境之外使用。
+
 ### 更新已存在的数据
+
+在大量关于查询方法的讨论之后，你肯定很乐意学习并不多的关于数据更新的知识。
+
+如果你拥有 Active Record 对象（可以是 orders 表的一条数据），通过 `save()` 方法便可以将其写入数据库。如果此对象之前已经是从数据库中读取的，保存操作将更新已经存在的数据，否则保存操作会插入新的数据。
+
+如果是将已经存在的数据更新，Active Record 会通过它的主键匹配内存中的对象。Active Record 对象中的属性将决定哪些字段会被更新，在数据库中字段被更新意味着它的值被修改。在下面的例子中，数据库中订单 123 的所有值将被更新：
+
+```ruby
+order = Order.find(123)
+order.name = "Fred"
+order.save
+```
+
+但是在下面的例子中，Active Record 只包括了 id、name 和 paytype 属性，当对象被保存时只有这几个字段会被修改。（如果你通过 `find_by_sql()` 保存查询的数据时，需要在 SQL 中包含 id）。
+
+```ruby
+orders = Order.find_by_sql("select id, name, pay_type from orders where id=123")
+first = orders[0]
+first.name = "Wilma"
+first.save
+```
+
+除了 `save()` 方法外，我们也可以通过 `update()` 方法修改属性值并保存。
+
+```ruby
+order = Order.find(321)
+order.update(name: "Barney", email: "barney@bedrock.com")
+```
+
+`update()` 方法常常在 controller 中使用，特别是将来自表单的数据向已经存在数据库的数据整合时。
+
+```ruby
+def save_after_edit
+  order = Order.find(params[:id])
+  if order.update(order_params)
+    redirect_to action: :index
+  else
+    render action: :edit
+  end
+end
+```
+
+我们可以将查询数据和将其更新的方法 `update()`、`update_all()` 结合使用。`update()` 方法接收参数 id 和一组属性。它将获取相应的数据，然后设置传递的属性值，接着将其存储至数据库，最后返回 model 对象。
+
+```ruby
+order = Order.update(12, name: "Barney", email: "barney@bedrock.com")
+```
+
+ 向 `update()` 传递的参数也可以是一组 ID 和一组属性的 hash 数据，接着将更新数据库中相应的数据，然后返回一组 model 对象。
+
+`update_all()` 方法允许我们指定 update SQL 语句中的 `set` 和 `where` 子句。比如下面这个例子，将标题中包含 Java 的商品价格提高百分之十：
+
+```ruby
+result = Product.update_all("price = 1.1*price", "title like '%Java%'")
+```
+
+`update_all()` 返回的值依赖于数据库适配器，多数情况下（但不包括 Oracle）会返回数据库中被修改数据的行数。
 
 #### save、save!、create 及 create!
 
+其实 `save` 和 `create` 方法有两个版本的方法。主要的不同是它们报错的方式有所区别。
+
+  - 如果数据正常保存 `save` 方法将返回 `true`，否则就返回 `nil`。
+
+  - 如果保存成功 `save!` 方法将返回 `true`，否则会抛出异常。
+
+  - 无论是否成功保存 `create` 方法都将返回 Active Record 对象。如果你想确认数据是否已经被更新就需要验证对象的错误检测信息。
+
+  - 当保存成功时 `creat!` 将返回 Active Record 对象，否则将抛出异常。
+
+接着看看其他相关详情。
+
+如果 model 对象是有效的且被正常存储常规版本的 `save()` 将返回 `true`。
+
+```ruby
+if order.save
+  # all OK
+else
+  # validation failed
+end
+```
+
+检查 `save()` 的调用结果是否为我们期望的也很需要。有些原因导致 Active Record 是对此的使用如此宽泛，它通常认为 `save()` 方法会在 controller 的 action 方法上下文中调用，而 view 将向终端用户显示返回的错误。在许多应用中，这样的场景都十分常见。
+
+不过，如果我们是希望在能确认处理所有异常的情况下保存 model 对象就应该使用 `save()`。如果对象不能正常存储就会抛出 RecordInvalid 异常。
+
+```ruby
+begin
+  order.save!
+rescue RecordInvalid => error
+  # validation failed
+end
+```
+
 ### 删除数据
+
+Active Record 支持两种风格的数据删除。首先，它拥有两种类级别的删除方法，分别是 `delete()` 和 `delete_all()`，这些都是数据库级别的删除。`delete()` 方法接受一个参数 ID 或一组 ID，然后将删除数据库表中的相应数据，`delete_all()` 将删除相应条件的数据（如果不指定条件将删除所有数据）。虽然调用的结果依赖于选择的适配器，但通常是受影响的数据行数。如果数据并不存在调用的先后顺序异常将不会被抛出。
+
+```ruby
+Order.delete(123)
+User.delete([2, 3, 4, 5])
+Product.delete_all(["price > ?", @expensive_price])
+```
+
+由 Active Record 提供的另一种删除方法是 `destroy`。这些方法要正常运行需要通过 model 对象调用。
+
+`destroy()` 实例方法会从数据库删除 model 对象相应的数据。接着它将冻结对象的内容，避免属性被修改。
+
+```ruby
+order = Order.find_by(name: "Dave")
+order.destroy
+# ... order is now frozen
+```
+
+不过还有两个类级别的删除方法，`destroy()`（接收一个 ID 或一组 ID）和 `destroy_all()`（接收条件）。这两个方法都是将相应数据从数据库读取至 model 对象中，然后再调用 model 对象的 `destroy()` 方法。这两个方法也不会返回任何有意义的值。
+
+```ruby
+Order.destroy_all(["shipped_at < ?", 30.days.ago])
+```
+
+为什么类级别的 `delete` 和 `destroy` 方法都需要呢？`delete` 会绕过 Active Record 回调及验证方法，而 `destroy` 会保证这些方法都被执行。所以当你想保证数据库中数据与 model 类中定义的规则一致的话最好使用 `destroy` 方法。
+
+在 77 页的内容我们已经讲过验证，后面对回调会进行讲解。
 
 ## 参与流程监控
 
+Active Record 负责管理 model 对象的生命周期，Active Record 会创建 model 对象，也在它们被修改、保存或更新时进行管理，在看到它们被删除时也会感到悲伤。只要通过回调我们的代码也可以参与到 model 对象的管理流程中。在对象的生命周期中任何重要重要事件都可以调用我们编写的代码。通过回调我们可以执行复杂的验证，在数据进入或输出数据库时匹配字段值，以此保证操作的完整性。
+
+Active Record 定义了 16 个回调函数，其中的 14 个函数是对象生命周期事件的前后成对的方法。比如，`before_destroy` 会在 `destroy()` 方法前被调用，而 `after_destroy()` 会在 `destroy()` 方法后被调用。另外两个特别的方法是 `after_find` 和 `after_initialize`，它们都没有相应的 before 方法。（这两个回调函数与其他的也不同，稍后我们会继续讨论）。
+
+下列图示中我们可以看到 Rails 如何包装围绕在创建、更新和删除这些基础操作周围周围的 16 对回调方法。甚至你不会惊讶惊讶地发现前后验证的调用并不是严格的内嵌方式。
+
+![sequence of active record callbacks](https://i.loli.net/2021/02/02/w36rPhZ4HvRtdBz.png)
+
+`before_validation` 和 `after_validation` 调用方法也接收 `on: :create` 和 `on: :update` 参数，此参数表示回调后触发选择的操作。
+
+图中的 16 个调用方法中，`after_find` 将在任意查询后触发，`after_initialize` 将在 model 对象被创建后触发。
+
+如果需要回调方法调用你的代码，你必须编写一个处理器并将它关联至合适的回调事件。
+
+下面是两种基本的实现回调方式。
+
+我们更加推荐定义回调方法的方式声明处理器，处理器可以是一个方法也可以是 block。通过在事件之后使用类方法名便可以将处理器与指定的事件绑定。对于绑定的方法需要声明为私有或受保护的，然后将它的名字作为处理器声明的标识。如果回调是一个 block，只需要将它添加在声明之后即可，而且 block 接收到的参数是 model 对象。
+
+```ruby
+class Order < ActiveRecord::Base
+  before_validation :normalize_credit_card_number
+  after_create do |order|
+    logger.info "Order #{order.id} created"
+  end
+
+  protected
+  def normalize_credit_card_number
+    self.cc_number.gsub!(/[-\s]/, '')
+  end
+end
+```
+
+你也可以对同一个回调事件定义多个处理器。如果没有处理器返回 `false` 它们通常会按指定顺序执行（处理器必须返回实际值是 `false`），当处理器返回 `false` 时回调链将提前断裂。
+
+而且你也可以通过回调对象定义回调实例方法、内联方法（利用 proc 实现）或内联 eval 方法（利用 string 实现），可以通过在线文档了解更多细节。
+
 ### 将相关回调分组
+
+如果你拥有一个关联回调的分组，就可以十分方便地将它们分隔到处理器内中。这些处理器会在多个 model 中共享使用。处理器类只是一个定义了回调方法的类（比如 `before_save()`、`after_create()` 方法等），一般都在 app/models 路径中创建处理器类的源文件。
+
+在使用处理器的 model 对象中，你创建了处理器类的实例，并将这些实例传递向各个回调声明中。下面会举两个例子说明。
+
+如果我们的应用在多个地方使用信用卡，就会希望在多个 model 中共享 `normalize_credit_card_number` 方法。为了按这种方式实现，需要将这个方法提取提取至自己的类中，并在希望处理的事件后命名它。此方法会接收一个参数——由回调生成的 model 对象。
+
+```ruby
+class CreditCardCallbacks
+  # Normalize the credit card number
+  def before_validation(mode)
+    model.cc_number.gsub!(/[-\s]/, '')
+  end
+end
+```
+
+现在，在我们的 model 类中便可以共享调用这些回调方法。
+
+```ruby
+class Order < ActiveRecord::Base
+  before_validation CreditCardCallbacks.new
+  #...
+end
+
+class Subscription < ActiveRecord::Base
+  before_validation CreditCardCallbacks.new
+  #...
+end
+```
+
+在这个例子中，处理器类假设信用卡号在 model 中是命名为 `cc_number` 的属性，所以 Order 和 Subscription 都应该拥有这个名字的属性。不过我们还可以更加泛化这种方式，使处理器类减少与关联类实现细节的关联。
+
+例如，我们可以创建一个通用的加密和解密处理器。通过这个处理器，我们可以在将数据存入数据库前将其加密，取回时将其解密方便阅读。在任何需要此功能的 model 中都可以使用此回调处理器。
+
+在 model 的数据被存储至数据库前处理器需要将 model 中指定的一组属性进行加密。由于应用还需要处理这些属性的普通文字版本，所以在存储完成后还需要将数据解密，而且当数据从数据库读取转化为 model 对象时也需要解密。这些需求意味着我们需要处理 `before_save`、`after_save` 和 `after_find` 事件。因为在存储完数据后和查找到数据后都需要解密数据，所以我们通过给 `after_save()` 添加 `after_find()` 别名实现，同一个方法也可以有两个名字。
+
+```ruby
+class Encrypter
+  def initialize(attrs_to_manage)
+    @attrs_to_manage = attrs_to_manage
+  end
+
+  def before_save(model)
+    @attrs_to_manage.each do |field|
+      model[field].tr!("a-z", "b-za")
+    end
+  end
+
+  def after_save(model)
+    @attrs_to_manage.each do |field|
+      model[field].tr!("b-za", "a-z")
+    end
+  end
+end
+```
+
+上面例子中的加密比较简单，在真正使用前你应该想将它改造加强。
+
+现在我们就可以在订单 model 内部使用 `Encrypter` 类。
+
+```ruby
+require "encrypter"
+class Order < ActiveRecord::Base
+  encrypter = Encrypter.new([:name, :email])
+  before_save encrypter
+  after_save encrypter
+  after_find encrypter
+protected
+  def after_find
+  end
+end
+```
+
+在 model 中，我们创建了一个 Encrypter 对象，并将它与 `before_save`、`after_save` 和 `after_find` 方法关联。按照这种方法，在订单被保存之前 encrypter 中的 `before_save()` 方法将被调用，其他的回调类似。
+
+不过，为什么我们要定义一个空 `after_find()` 方法？回忆一下之前说过 `after_find` 和 `after_initialize` 需要区别对待。
+
+其中的一个特别之处就是如果 model 类没有真实存在 `after_find()` 方法 Active Record 就不知道要调用 `after_find` 处理器。所以我们必须定义一个空占位符方便 `after_find` 进行替换。
+
+一切都已准备妥当，但每个 model 类想使用我们的加密处理器时都需要添加 8 行代码，就像我们在 Order 类中做的那样，不过我们还可以继续改进它。我们可以定义一个辅助方法处理这些工作，并且在所有的 Active Record 中共享使用。为了按这种方式实现，我们需要将辅助方法添加至 `ActiveRecord::Base` 类中。
+
+```ruby
+class ActiveRecord::Base
+  def self.encrypt(*attr_names)
+    encrypter = Encrypter.new(attr_names)
+
+    before_save encrypter
+    after_save encrypter
+    after_find encrypter
+
+    define_method(:after_find) { }
+  end
+end
+```
+
+上述提供的方法中，现在我们通过单独的调用便可以向任何 model 类的属性进行加密。
+
+```ruby
+class Order < ActiveRecord::Base
+  encrypt(:name, :email)
+end
+```
+
+一个简单的驱动程序就可以使我们更加简易地使用它。
+
+```ruby
+o = Order.new
+o.name = "Dave Thomas"
+o.address = "123 The Street"
+o.email = "dave@example.com"
+o.save
+puts o.name
+
+o = Order.find(o.id)
+puts o.name
+```
+
+在控制台中，我们会看到 model 对象中客户的名字（按普通文字显示）。
+
+```shell
+ruby encrypt.rb
+Dave Thomas
+Dave Thomas
+```
+
+不过在数据库中，名字和邮箱地址会被我们强有力的加密方式掩藏起来。
+
+```shell
+sqlite3 -line db/development.sqlite3 "select * from orders"
+```
+
+回调是一种不错的技术，但有时这样会导致 model 承担与真实的 model 无关的职责。比如，在 298 页，我们创建了一个回调，当订单被创建时会生成日志日志信息。虽然这个函数并不应该是 Order 类的一部分，只是为了回调能正常执行所以将其放置在 Order 类中。
+
+如果只是适度使用，这种方法也不会导致重大的问题，不过如果你一直使用这种方式便会发现自己在重复编写代码，此时可以考虑使用 Concerns 替换。
 
 ## 事务
 
+数据库事务就是将一系统变化组织起来，使数据库在应用这些变化时要不都成功要不都失败。关于事务的需求其中一个一个经典的例子是在两个银行账户账户间转钱。基本的逻辑如下：
+
+```ruby
+account1.deposit(100)
+account2.withdraw(100)
+```
+
+不过我们需要小心。如果存款成功但由于某些原因转款失败（有可能是客户余额余额不足）会发生什么？参照上述代码，account1 将添加 100 美元，而 account2 并没有扣除相应的钱。这将导致我们凭空创造 100 美元。
+
+在 Active Record 中我们通过 `transaction()` 方法在相应的数据库事务中执行 block。在 block 的结束时事务将被提交并更新数据库，除非在 block 中有异常被抛出，如果出现异常数据库此次事务中的所有变动都将回滚。由于事务存在于数据库连接的上下文中，我们必须在 Active Record 的接收器中使用。
+
+所以，我们可以这样编写代码：
+
+```ruby
+Account.transaction do
+  account1.deposit(100)
+  account2.withdraw(100)
+end
+```
+
+让我们探索一下事务。首先要创建一个新的数据库表。（先确认你的数据库支持事务，否则代码并不能正常运行）。
+
+```ruby
+create_table :accounts, force: true do |t|
+  t.string :number
+  t.decimal :balance, precision: 10, scale: 2, default: 0
+end
+```
+
+接下来，我们要定义一个简单的账户类。类中还需要定义存钱和取钱的实例方法。同时也需要提供一些基础的验证，对于这些特殊类型的账户交易不能是负的。
+
+```ruby
+class Account < ActiveRecord::Base
+  validates :balance, numbericality: {greater_than_or_equal_to: 0}
+  def withdraw(amount)
+    adjust_balance_and_save!(-amount)
+  end
+
+  def deposit(amount)
+    adjust_balance_and_save!(amount)
+  end
+
+  private
+  def adjust_balance_and_save!(amount)
+    self.balance += amount
+    save!
+  end
+end
+```
+
+所以，现在让我们编写代码在两个账户之间转钱，而代码也是十分直截了当。
+
+```ruby
+peter = Account.create(balance: 100, number: "12345")
+paul = Account.create(balance: 200, number: "54321")
+
+Account.transaction do
+  paul.deposit(10)
+  peter.withdraw(10)
+end
+```
+
+我们检查一下数据库，并确认有足够的钱能够互相转账。
+
+```shell
+sqlite3 -line db/development.sqlite3 "select * from accounts"
+```
+
+现在我们转更多的钱，如果这次我们尝试转账 350 美元，Peter 将发生错误，而且验证规则也无法通过。让我们试试：
+
+```ruby
+peter = Account.create(balance: 100, number: "12345")
+paul = Account.create(balance: 200, number: "12345")
+
+Account.transaction do
+  paul.deposit(350)
+  peter.withdraw(350)
+end
+```
+
+当我们运行这段代码时，控制台中会报告一个异常。
+
+```text
+.../validations.rb:736:in `save!': Validation failed: Balance is negativefrom transactions.rb:46:in `adjust_balance_and_save!'
+:        :        :
+from transactions.rb:8
+```
+
+查看数据库我们会发现数据并没有发生变化。
+
+```shell
+sqlite3 -line db/development.sqlite3 "select * from accounts"
+```
+
+不过还有个陷阱在等待你。事务可以防止数据库由于不一致引起的问题，但我们的 model 对象正常吗？仔细看看 model 对象发生的事情，我们必须处理异常让程序能够继续运行。
+
+```ruby
+peter = Account.create(balance: 100, number: "12345")
+paul = Account.create(balance: 200, number: "54321")
+
+begin
+  Account.transaction do
+    paul.deposit(350)
+    peter.withdraw(350)
+  end
+rescue
+  puts "Transfer aborted"
+end
+
+puts "Paul has #{paul.balance}"
+puts "Peter has #{peter.balance}"
+```
+
+不过结果还是让人有点惊讶。
+
+```text
+Transfer aborted
+Paul has 550.0
+Peter has -250.0
+```
+
+尽管数据库远离了危险，但 model 对象依然会被修改。这是因为 Active Record 不能追踪到多个对象在变化前后的状态，实际上要了解哪个 model 中包含事务并不是件容易的事。
+
 ### 构建事务
 
+当我们在 282 页讨论父表及子表时，我们讲过 Active Record 会在保存父表数据时将相关的子表数据也同时存储。这种方式使用了多 SQL 声明执行（一个是父表数据的，其他的每一个都是子表数据的）。
+
+当然这些修改都是原子的，但直到现在我们还没有通过事务保存相关的对象。是我们忽略了吗？
+
+幸运的是，并没有，Active Record 会在事务中处理 `save()` 方法中所有相关的更新和插入（`destroy()` 也会处理相关的删除），它们要不就全部成功要不就永远无法将数据写入数据库。当你管理多个 SQL 声明时必须要有明确的事务。
+
+当我们了解了基础知识后事务就显得十分精妙了。它们展现了叫做 ACID 的特性：它们是原子的，并且保证是一致的，而运行是独立的，以及影响是持久的（当事务提交后修改就是永久的）。如果你打算了解数据库应用的知识便需要找到一本优秀的数据库书籍并阅读事务相关相关章节。
+
 ## 总结
+
+我们学习了相关的数据结构和表、类、字段、属性、id、关联关系的命令规范。同时也学习了如何创建、读取、更新和删除数据。最后，还学习了解了用于防止不一致的变动的事务和回调。
+
+关于验证的知识在 77 页已经进行了表述，当时的讨论已经包含了 Rails 程序员需要了解的关于 Active Record 的所有要点。如果章节的知识并没有满足你的需求可以查看 265 页是生成的 Rails 指南，其中包含更多信息。
+
+下章的主要内容是关于 Action Pack，其中覆盖了 Rails 的 view 和 controller 部分。
 
 ****
 
