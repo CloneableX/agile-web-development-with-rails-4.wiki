@@ -1,6 +1,6 @@
 Active Record 是由 Rails 提供的对象关系映射（ORM）层，也是实现 Rails 应用中 model 的一部分。
 
-在本章中，我们将构建在 Depot 应用中数据及字符的映射。接着，我们将了解通过 Active Record 管理表关系的知识，也会学习创建、读取、更新和删除操作的过程（也就是通常说的 CRUD 方法）。最后，我们还将深入学习 Active Record 对象的生命周期（包括回调和事务）。
+在本章中，我们将构建在 Depot 应用中的数据及字符的映射。接着，我们将了解通过 Active Record 管理表关系的知识，也会学习创建、读取、更新和删除操作的过程（也就是通常说的 CRUD 方法）。最后，我们还将深入学习 Active Record 对象的生命周期（包括回调和事务）。
 
 ## 定义数据
 
@@ -106,7 +106,7 @@ Order.columns_hash["pay_type"]
 
 注意 Active Record 已经收集了相当多的 pay_type 列信息。通过信息我们可以了解到，该字段是最多 255 字符的字符串，并没有默认值，而且它并不是主键，有可能存在空值。当首次使用 Order 类时 Rails 会通过底层的数据库获得相应信息。
 
-一般情况下，Active Record 实例的属性与数据库表了数据相吻合。例如，orders 表可能存在下列数据：
+一般情况下，Active Record 实例的属性与数据库表的数据相吻合。例如，orders 表可能存在下列数据：
 
 ```shell
 sqlite3 -line db/development.sqlite3 "select * from orders limit 1"
@@ -124,7 +124,7 @@ o.name = "Fred Smith"  # set the name
 
 只是设置属性值并不会最影响数据库数据，我们还需要将对象的变动进行存储才会产生最影响。
 
-属性读取方法返回的值是由 Active Record 转换为适当的 Ruby 类型（比如，如果数据库字段为时间戳，对应将返回 Time 对象）。如果希望获取原生的属性值，可以在名称前添加 `_before_type_cast` 获取，如下代码展示：
+属性读取方法返回的值是由 Active Record 转换为适当的 Ruby 类型（比如，如果数据库字段为时间戳，对应将返回 Time 对象）。如果希望获取原生的属性值，可以在名称后添加 `_before_type_cast` 获取，如下代码展示：
 
 ```ruby
 product.price_before_type_cast      #=> 34.95, a float
@@ -177,7 +177,7 @@ xxx_count
 
 使用其他插件时也可能会产生额外的字段，比如 `acts_as_list`。
 
-主键与外键都是数据库操作中的重要角色，值得为其用其他章节进行讲解。
+主键与外键都是数据库操作中的重要角色，值得为其用新章节进行讲解。
 
 ## 定位及关联数据记录
 
@@ -209,8 +209,7 @@ book.save
 #...
 book = LegacyBook.find("0-12345-6789")
 puts book.title   #=> "My Great American Novel"
-p book.attributes #=> {"isbn"  => "0-12345-6789",
-                       "title" => "My Great American Novel"}
+p book.attributes #=> {"isbn"  => "0-12345-6789", "title" => "My Great American Novel"}
 ```
 
 生活总是让人困惑，model 对象的列只展示了 isbn 和 title，而 id 却没有出现。只有在设置主键值时才使用 id，其他时候都得使用真正的主键名。
@@ -227,9 +226,9 @@ Active Record 支持三种表之间的关联关系，分别是一对一、一对
 
 #### 一对一关系
 
-一对一关系（更多情况下被叫做一对零或一关系）是通过表中数据的存储外键，通过外键关联其他表的最多一条数据的情况。这种关系在订单和发票间会发生，通常情况下一个订单最多有一张发票。
+一对一关系（更多情况下被叫做一对零或对一关系）是通过表中数据的存储外键，通过外键关联其他表的最多一条数据的情况。这种关系在订单和发票间会发生，通常情况下一个订单最多有一张发票。
 
-![one to one](https://i.loli.net/2021/01/23/wjHYC2PL9sfmAaZ.png)
+[站外图片上传中...(image-41086b-1612273440261)]
 
 如图所示，在 Rails 应用中我们在 Order model 中添加了 `has_one` 声明，在 Invoice model 中添加了 `belongs_to` 声明。
 
@@ -239,7 +238,7 @@ Active Record 支持三种表之间的关联关系，分别是一对一、一对
 
 通过一对多关系可以处理集合对象。比如，一个订单可能含有多个购买商品。在数据库中，所有属于订单的购买商品数据都含有指向订单的外键。
 
-![one to many](https://i.loli.net/2021/01/23/ikpoF7emMWfGO4L.png)
+![one to many](https://upload-images.jianshu.io/upload_images/16871983-3030cc873e265829.png?imageMogr2/auto-orient/strip%7CimageView2/2/w/1240)
 
 在 Active Record 中，父对象（也就是逻辑上包含集合对象的对象）通过 `has_many` 声明与子表的关系，而子表通过 `belongs_to` 指向父表。在上述例子中，LineItem 类 `belongs_to :order`，而 orders 表 `has_many :line_item`。
 
@@ -249,7 +248,7 @@ Active Record 支持三种表之间的关联关系，分别是一对一、一对
 
 最后我们需要对商品进行分类。一件商品可以属于多个分类，一个分类也可以包含多个商品，这就是一个多对多的例子。每一方都可能包含另一方的数据集合。
 
-![many to many](https://i.loli.net/2021/01/23/k4QJIMxUC9dqcSn.png)
+![many to many](https://upload-images.jianshu.io/upload_images/16871983-1c632a6446e5e83d.png?imageMogr2/auto-orient/strip%7CimageView2/2/w/1240)
 
 在 Rails 中我们可以通过向相关的 model 都添加 `has_and_belongs_to_many` 声明表述这种关系。
 
@@ -825,13 +824,13 @@ Order.destroy_all(["shipped_at < ?", 30.days.ago])
 
 ## 参与流程监控
 
-Active Record 负责管理 model 对象的生命周期，Active Record 会创建 model 对象，也在它们被修改、保存或更新时进行管理，在看到它们被删除时也会感到悲伤。只要通过回调我们的代码也可以参与到 model 对象的管理流程中。在对象的生命周期中任何重要重要事件都可以调用我们编写的代码。通过回调我们可以执行复杂的验证，在数据进入或输出数据库时匹配字段值，以此保证操作的完整性。
+Active Record 负责管理 model 对象的生命周期，Active Record 会创建 model 对象，也在它们被修改、保存或更新时进行管理，在看到它们被删除时也会感到悲伤。只要通过回调我们的代码也可以参与到 model 对象的管理流程中。在对象的生命周期中任何重要事件都可以调用我们编写的代码。通过回调我们可以执行复杂的验证，在数据进入或输出数据库时匹配字段值，以此保证操作的完整性。
 
 Active Record 定义了 16 个回调函数，其中的 14 个函数是对象生命周期事件的前后成对的方法。比如，`before_destroy` 会在 `destroy()` 方法前被调用，而 `after_destroy()` 会在 `destroy()` 方法后被调用。另外两个特别的方法是 `after_find` 和 `after_initialize`，它们都没有相应的 before 方法。（这两个回调函数与其他的也不同，稍后我们会继续讨论）。
 
-下列图示中我们可以看到 Rails 如何包装围绕在创建、更新和删除这些基础操作周围周围的 16 对回调方法。甚至你不会惊讶惊讶地发现前后验证的调用并不是严格的内嵌方式。
+下列图示中我们可以看到 Rails 如何包装围绕在创建、更新和删除这些基础操作周围周围的 16 个成对的回调方法。甚至你不会惊讶惊讶地发现前后验证的调用并不是严格的内嵌方式。
 
-![sequence of active record callbacks](https://i.loli.net/2021/02/02/w36rPhZ4HvRtdBz.png)
+[站外图片上传中...(image-a5f85-1612273440261)]
 
 `before_validation` 和 `after_validation` 调用方法也接收 `on: :create` 和 `on: :update` 参数，此参数表示回调后触发选择的操作。
 
@@ -867,7 +866,7 @@ end
 
 在使用处理器的 model 对象中，你创建了处理器类的实例，并将这些实例传递向各个回调声明中。下面会举两个例子说明。
 
-如果我们的应用在多个地方使用信用卡，就会希望在多个 model 中共享 `normalize_credit_card_number` 方法。为了按这种方式实现，需要将这个方法提取提取至自己的类中，并在希望处理的事件后命名它。此方法会接收一个参数——由回调生成的 model 对象。
+如果我们的应用在多个地方使用信用卡，就会希望在多个 model 中共享 `normalize_credit_card_number` 方法。为了按这种方式实现，需要将这个方法提取至自己的类中，并在希望处理的事件后命名它。此方法会接收一个参数——由回调生成的 model 对象。
 
 ```ruby
 class CreditCardCallbacks
@@ -892,7 +891,7 @@ class Subscription < ActiveRecord::Base
 end
 ```
 
-在这个例子中，处理器类假设信用卡号在 model 中是命名为 `cc_number` 的属性，所以 Order 和 Subscription 都应该拥有这个名字的属性。不过我们还可以更加泛化这种方式，使处理器类减少与关联类实现细节的关联。
+在这个例子中，处理器类假设信用卡号在 model 中是命名为 `cc_number` 的属性，所以 Order 和 Subscription 都应该拥有这个名字的属性。不过我们还可以更加泛化这种方式，使处理器类减少与关联类实现细节的依赖。
 
 例如，我们可以创建一个通用的加密和解密处理器。通过这个处理器，我们可以在将数据存入数据库前将其加密，取回时将其解密方便阅读。在任何需要此功能的 model 中都可以使用此回调处理器。
 
@@ -915,6 +914,8 @@ class Encrypter
       model[field].tr!("b-za", "a-z")
     end
   end
+
+  alias_method :after_find, :after_save
 end
 ```
 
@@ -999,7 +1000,7 @@ sqlite3 -line db/development.sqlite3 "select * from orders"
 
 ## 事务
 
-数据库事务就是将一系统变化组织起来，使数据库在应用这些变化时要不都成功要不都失败。关于事务的需求其中一个一个经典的例子是在两个银行账户账户间转钱。基本的逻辑如下：
+数据库事务就是将一系统变化组织起来，使数据库在应用这些变化时要不都成功要不都失败。关于事务的需求其中一个经典的例子是在两个银行账户间转钱。基本的逻辑如下：
 
 ```ruby
 account1.deposit(100)
