@@ -218,23 +218,351 @@ end
 
 ### 增加其他的 Action
 
+Rails 资源会提供一组初始的 action，但你肯定不能止步于此。在 172 页，我们添加了一个接口，用于获取购物用户的名单。通过 Rails 完成此功能时就需要调用 `resources` 的扩展。
+
+```ruby
+Depot::Application.routes.draw do
+  resources :products do
+    get :who_bought, on: :member
+  end
+end
+```
+
+配置的语法直白易懂，它表示我们想添加一个新的 action 叫做 `who_bought`，并通过 HTTP GET 请求，它对于商品集合中的每个用户都可用。
+
+如果不是指定 `:member` 而是 `:collection`，路由将应用于整个集合。这种方式通常用于用于限定范围，比如商品已经清空或者不再继续生产。
+
 ### 内嵌资源
+
+通常资源本身已经包含了其他的资源集合。比如，允许人们复查商品时。每次复查都可以作为一个资源，而且复查的资源集合可能与商品资源为关联关系。
+
+Rails 提供了另一种更加方便和直观的方式声明该情况下的路由类型。
+
+```ruby
+resources :products do
+  resources :reviews
+end
+```
+
+这定义了一组顶级的商品路由，并且可以额外创建一组关于复查的子路由。因为复查资源在商品 block 内部声明，所以复查资源必须由商品资源认证。也就是说复查的访问路径必须以标准的商品路径为前缀。如果要获取 ID 为 99 的商品下的 ID 为 4 的复查信息就需要通过 /products/99/reviews/4 地址。
+
+/products/:product_id/reviews/:id 的名称工具是 product_review，而不是 review。这种命名方式可以简洁地反应资源的内嵌关系。
+
+通常情况下使用 `rake routes` 命令便可以查看配置生成的所有路由。
 
 ### 路由 concern
 
-### 浅析路由嵌套
+目前为止我们已经了解了一小部分 resources。在一个大型系统中，对于对象类型来说 `review` 也是合适的，不过使用 `who_bought` 也可以。相比重复编写每个资源的命令，可以考虑通过 *concerns* 重构提取通用的行为。
+
+```ruby
+conern :reviewable do
+  resources :reviews
+end
+
+resources :products, concern: :reviewable
+resources :users, concern: :reviewable
+```
+
+此处 products 资源的定义与前一节中的定义等价。
+
+### 浅路由嵌套
+
+无论何时资源嵌套都会产生繁复的 URL，不过浅路由嵌套可以解决此问题。
+
+```ruby
+resources :products, shallow: true do
+  resources :reviews
+end
+```
+
+上述配置将产生下列路由：
+
+```text
+/products/1         => prudct_path(1)
+/products/1/reviews => product_reviews_index_path(1)
+/reviews/2          => reviews_path(2)
+```
+
+试试通过 `rake routes` 命令查看完整信息。
 
 ### 选择数据表达方式
 
+REST 体系的其中一个目的便是将数据与表现方式解耦。如果用户通过 /products 获取商品，但需要使用 HTML 进行更佳的展示。如果另一个应用也访问这个路径，它肯定更加需要对代码友好的格式（YAML，JSON，XML 等）。
+
+我们已经看到过 Rails 可以在 `respond_to` block 中处理 HTTP Accept 头。但是也没有想象的那么简单（有时确实比较普通）。为了处理相关设置，Rails 允许你将响应的格式作为 URL 的一部分进行传递。之前你已经看过，Rails 在路由定义中以 `:format` 字段处理此配置。当你向路由中的 `:format` 属性设置将要返回的文件的相应 MIME 类型即可实现。
+
+```text
+GET /products(.:format) {:action=>"index", :controller=>"products"}
+```
+
+由于路由定义中的一段是以分隔符判定，所以 `:format` 会被视为其他字段。而且我们提供的默认值是 `nil`，所以它也是一个可选填的参数。
+
+当完成准备工作后，我们便可以在 `respond_to()` block 中选择与请求格式相应的响应格式。
+
+```ruby
+def show
+  respond_to do |format|
+    format.html
+    format.xml { render xml: @product.to_xml }
+    format.yaml { render text: @product.to_yaml }
+  end
+end
+```
+
+根据提供的代码，/store/show/1 或 /store/show/1.html 都将返回 HTML 内容，而 /store/show/1.xml 将返回 XML 格式结果，/store/show/1.yaml 将返回 YAML 类型结果。当然，你也可以将格式作为 HTTP 请求参数传递。
+
+`GET HTTP://pragprog.com/store/show/123?format=xml`
+
+由 `resources` 定义的路由默认都开启了此功能。
+
+尽管在同一个 controller 的 action 中返回不同响应类型的结果十分吸引人，但在真实情况中却非常棘手。特别是要处理错误时将变得困难。虽然当出现错误时重定向至表单是可接受的，也就是向用户展示 flash 信息，不过是处理 XML 格式时就需要调整为另外的策略。所以将所有流程都打包在一个 controller 中处理时要三思。
+
+当基于 Rails 的资源型路由开发应用会十分简便。许多人坚称这更加简化了应用中的代码。但它也有不适宜的场景，如果你暂时无法找到使它正常运行的方式就不要强行强行使用它。不过你可以考虑将不同的方法混合使用，将一些 controller 基于资源，另一些 controller 基于 action。有一些 controller 甚至可以是基于额外 action 的资源。
+
 ## 请求过程
+
+在前一节中，我们了解了 Action Dispatch 如何将请求导航至应用指定的代码中。现在让我们看看代码内部发生了什么？
 
 ### Action 方法
 
+当一个 controller 对象处理请求时，它将查找与请求的 action 相同的公共实例方法。如果它找到一个相应的方法，该方法将被调用。如果没有找到相应方法，controller 实现的 `method_missing()` 方法将被调用，并将 action 名字作为第一个参数，空的参数列表作为第二个参数。如果没有方法可以被调用，controller 会查找当前 controller 和 action 结束时的模板。如果找到模板，它将被直接渲染。如果所有的东西都没有找到，`AbstractController::ActionNotFound` 错误将被报告。
+
 ### Controller 环境
+
+controller 是为 action 准备的环境（其实展开来讲也是为调用的 view 准备的环境）。许多提供给方法直接访问的信息都包含在 URL 请求中。
+
+action_name: 当前处理的 action 名称
+
+cookie: cookie 是与请求相关联。当响应被返回时会将数值设置到浏览器中存储 cookie 的对象中。Rails 需要基于 cookie 才能支持 session。我们会在 331 页讨论 session。
+
+headers: 在响应中使用的 HTTP 头哈希数据。默认情况下，Cache-Control 值为 no-cache。也许对于某些特殊的应用你会希望将 Content-Type 设置为其他值。要注意的是，不要直接在头中设置 cookie 值，而要用 cookie API 处理。
+
+params: 包含请求参数的类哈希对象（也会有在路由过程中产生的伪参数）。由于它是类哈希对象，所以你可以通过标识或字符串定位它，比如 `params[:id]` 和 `parmas['id']` 将返回相同的结果。Rails 应用习惯使用标识方式。
+
+request: 输入的请求对象。它包含下列属性：
+
+  - request_method 返回请求方法，结果为 :delete、:get、:head、:post 或 :put 的其中一种。
+
+  - method 返回与 `request_method` 结果相同的值，除了 `:head` 之外，作为替换它将返回 `:get`，因为从应用的 view 角度出发这两种表述是一致的。
+
+  - delete?，get?，head?，post? 和 put? 将基于请求方法返回 `true` 或 `false`。
+
+  - xml_http_request? 和 xhr? 在请求是由 Ajax 辅助方法发起时为 `true`。注意此参数与 `method` 参数是独立的。
+
+  - url()，将返回请求使用的 URL。
+
+  - protocol()，port()，path() 和 query_string()，将返回请求 URL 的各个部分，一般基于 protocol://host:port/path?query_string 这种模式。
+
+  - domain()，将返回请求域名的最后两个部分。
+
+  - host_with_port()，将返回请求的 `host:port` 字符串。
+
+  - post_string()，如果端口不是默认默认端口（HTTP 就是 80，HTTPS 就是 443）将返回 `:port` 字符串。
+
+  - ssl?()，如果是 SSL 请求将返回 `true`，换言之请求是遵照 HTTPS 协议。
+
+  - remote_ip()，将返回远程 IP 地址字符串。如果客户端使用了代理将返回不止一个地址。
+
+  - env()，表示请求的环境。你可以通过这个方法获得浏览器的配置数据，比如：`request.env['HTTP_ACCEPT_LANGUAGE']`
+
+  - accepts()，将返回一个 `Mime::Type` 对象数组，它表示 Accept 头的 MIME 类型。
+
+  - format()，将返回基于 Accept 头数值计算的结果，`Mime::HTML` 是它的备选值。
+
+  - content_type()，将返回请求的 MIME 类型。对于 `put` 和 `post` 请求比较有用。
+
+  - headers()，将返回完整的一组 HTTP 头。
+
+  - body()，将请求体作为 I/O 流返回。
+
+  - content_length()，返回请求体中的字节数。
+
+  Rails 通过 Rakc gem 提供这些功能。更多细节可以查看 `Rack::Request` 的文档。
+
+response: response 对象，在处理请求时填充。通常此对象都是由 Rails 管理。当我们在 337 学习回调时将会看到，有时我们需要在特别的流程中处理其内容数据。
+
+session: 一个表示当前 session 数据的类哈希对象。我们会在 331 页讲解。
+
+除此之外，`logger` 也可以在 Action Pack 中使用。
+
+### 向用户发送响应
+
+controller 工作内容的一部分便是向用户发送响应。关于响应有四种常用方法：
+
+  - 最常用的方法是渲染模板。在 MVC 的范例中模板就是 view，它将接收来自 controller 的信息，并向浏览器生成一个响应。
+
+  - controller 也可以不调用 view 直接向浏览器返回字符串。虽然比较生硬，但是可以用来向浏览器发送错误提示。
+
+  - controller 可以不向浏览器返回任何东西。有时需要通过这种方式向 Ajax 请求返回响应。但是在所有的示例中，controller 将返回一组 HTTP 头，因为一些种类的响应需要这些内容。
+
+  - controller 也会返回其他类型的数据给客户端（是除了 HTML 之外的类型）。典型例子就是下载文件（可能是 PDF 文件也可能是其他文件）。
+
+controller 总是每个请求都向用户进行明确的响应。也就是说，在每个请求处理中只调用一次 `render()`、`redirect_to()` 或 `send_xxx()` 方法。（如果进行多次渲染将会抛出 `DoubleRenderError`）。
+
+因为 controller 必须进行一次明确的响应，所有在完成对请求的处理前它将检查响应是否已经生成。如果没有生成，controller 将在 controller 和 action 之后查找相应名字的模板并自动渲染此模板。这是产生渲染的最常用方式。你可能已经注意到在购物车的多数 action 中都没有明确需要渲染任何东西。取而代之的是 action 方法会设置 view 的上下文并返回。当 controller 无渲染情况出现时需要注意，它将会调用合适的模板进行渲染。
+
+你可以拥有多个同名的模板，但它们的扩展名必须区别开（比如 `.html.erb`，`.xml.builder` 和 `.js.coffee` 扩展名）。如果在渲染请求中你没有指定扩展名，Rails 默认指定为 `html.erb`。
 
 ### 渲染模板
 
+模板就是定义了应用响应内容的文件。Rails 支持三种模板类型，分别是 erb 用于嵌套 Ruby 代码（通常与 HTML 结合使用），builder 使用更加程序化的方式构建 XML 内容，还有 RJS 用于生成 JavaScript。我们会在 341 页开始讨论这些文件的内容。
+
+方便起见，controller 中 action 的模板都归置在 app/views/controller/action.type.xxx （ type 表示文件类型，通常是 html，atom 或 js，xxx 是 erb，builder，coffee 或 scss 中的一种）路径中，路径中的 controller 和 action 与处理请求的 controller action 对应。路径中的 app/views 部分是默认的。可以通过配置重写此部分的路径：
+
+`ActionController.prepend_view_path dir_path`
+
+`render()` 方法是 Rails 渲染的核心步骤。它接收哈希参数，这些参数会告知渲染什么以及如何渲染。
+
+如果要在 controller 中编写代码就如下所示：
+
+```ruby
+# DO NOT DO THIS
+def update
+  @user = User.find(params[:id])
+  if @user.update(user_params)
+    render action: show
+  end
+  render template: "fix_user_errors"
+end
+```
+
+代码中非常自然地调用了 `render`（接着是 `redirect_to`）然后结束了 action 的流程。这不是正常的例子，因为上面的代码在 `update` 执行成功后将会报告错误（因为 `render` 被调用了两次）。
+
+接着看看在 controller 中用到的渲染参数（关于 view 中渲染的知识会另外在 363 页学习）：
+
+**render()**
+
+对于未填写参数的情况，`render()` 方法将渲染当前 controller 当前 action 的默认模板。下面的代码将渲染模板 app/views/blog/index.html.erb：
+
+```ruby
+class BlogController < ApplicationController
+  def index
+    render
+  end
+end
+```
+
+下面的代码也是一样的结果（如果 action 没有调用渲染时 controller 将调用默认行为）：
+
+```ruby
+class BlogController < ApplicationController
+  def index
+  end
+end
+```
+
+还有下面这种情况（如果 action 方法未定义 controller 将直接调用模板）：
+
+```ruby
+class BlogController < ApplicationController
+end
+```
+
+**render(text: string)**
+
+表示向客户端传递指定的字符串。不会有模板被解析或额外的 HTML 被执行。
+
+```ruby
+class HappyController < ApplicationController
+  def index
+    render(text: "Hello there!")
+  end
+end
+```
+
+**render(inline: string, [ type: "erb"|"builder"|"coffee"|"scss" ], [ locals: hash ])**
+
+按指定类型方式解析传递的字符串，并将渲染结果返回客户端。你可以使用 `:locals` 哈希数据设置模板中的局部变量。
+
+如果应用在开发模式中运行下面的代码会向 controller 添加 `method_missing()` 方法。如果 controller 中的无效 action 被调用，将通过内联模板的方式展示 action 名字以及格式化请求参数版本。
+
+```ruby
+class SomeController < ApplicationController
+  if RAILS_ENV == "development"
+    def method_missing(name, *args)
+      render(inline: %{
+        <h2>Unknown action: #{name}</h2>
+        Here are the request parameters:<br/>
+        <%= debug(params) %> })
+    end
+  end
+end
+```
+
+**render(action: action_name)**
+
+渲染 controller 中指定 action 的模板。有时人们在需要重定向时会在 `render()` 中使用 `:action` 格式。我们会在 327 页讨论为什么这样是个坏主意。
+
+```ruby
+def display_cart
+  if @cart.empty?
+    render(action: :index)
+  else
+    # ...
+  end
+end
+```
+
+注意调用 `render(:action)` 时并没有调用 action 方法：它将直接展示模板。如果模板中需要实例参数，这些实例参数由调用 `render()` 的方法提供。
+
+让我们再回顾一下这个知识点，因为初学者非常容易在此处犯错，`render(:action...)` 并不是调用 action 方法，它只是直接渲染了指定 action 的默认模板。
+
+**render(template: name, [locals: hash])**
+
+渲染模板并且将结果传递回客户端。`:template` 必须包含 controller 和 action 部分，并用斜杠隔开。下面的代码将渲染 app/views/blog/short_list 模板：
+
+```ruby
+class BlogController < ApplicationController
+  def index
+    render(template: "blog/short_list")
+  end
+end
+```
+
+**render(file: path)**
+
+渲染应用外部的 view（可能是一个与其他 Rails 应用共享的模板）。默认情况下，被渲染的文件不使用当前的布局。不过可以通过 `layout: true` 的设置重置。
+
+**render(partial: name, ...)**
+
+渲染 partial 模板。我们会在 363 页深入探讨 partial 模板。
+
+**render(nothing: true)**
+
+什么都不返回，只向浏览器返回一个空的响应体。
+
+**render(xml: stuff)**
+
+将 stuff 作为文本呈现，强制将文本类型设置为 `application/xml`。
+
+**render(json: stuff, [callback: hash])**
+
+将 stuff 作为 JSON 呈现，并使文本类型为 `application/json`。结果将由指定的 `:callback` 回调函数包装。
+
+**render(:update) do |page| ... end**
+
+将 block 作为 RJS 模板渲染，将传递至页面对象。
+
+```ruby
+render(:update) do |page|
+  page[:cart].replace_html partial: 'cart', object: @cart
+  page[:cart].visual_effect :blind_down if @cart.total_items = 1
+end
+```
+
+所有形式的 `render()` 方法都接受 `:status`、`:layout` 和 `:content_type` 参数。`:status` 参数提供用于响应 HTTP 头的状态值。默认情况下是 [200 OK]。不使用 `render()` 而使用重定向时是 3xx 的状态值，重定向时需使用 `redirect()`。
+
+`:layout` 参数决定渲染结果是否使用布局。（我们已经在 96 页了解过布局，在 358 页将更深入地学习模板）。如果参数是 `false`，将不会应用布局。如果设置数值为 `nil` 或 `true`，则只有与当前 action 关联的布局才会被应用。如果 `:layout` 参数值是字符串，它将作为用于渲染的布局名字。当 `:nothing` 参数被设置时布局将不会被应用。
+
+`:content_type` 设置的值将作为 HTTP 头的 Content-Type 的数值传递给浏览器。
+
+有时获取传递给浏览器的字符串是有用的。`render_to_string()` 方法可接受 `render()` 类似的参数，但返回的渲染结果是字符串，渲染结果并不是存储于响应对象，如果你没有采取其他步骤将不会发送给用户。
+
+调用 `render_to_string` 并不会被作为一个真正的渲染器承认。如果没有获取 `DoubleRender` 错误后调用真正 `render` 方法。
+
 ### 传递文件及其他数据
+
+我们已经学习到了渲染模板并在 controller 传递字符串。响应的第三种类型就是向客户端发送数据（典型例子就是文件内容）。
 
 ## 跨请求的对象及操作
 
