@@ -564,17 +564,298 @@ end
 
 我们已经学习到了渲染模板并在 controller 中传递字符串。响应的第三种类型就是向客户端发送数据（典型例子就是文件内容）。
 
+**发送数据**
+
+向客户端发送携带二进制数据的字符串。
+
+`send_data(data, options...)`
+
+向客户端传递数据流。通常浏览器会使用内容类型与展示的结合，相关内容都会作为 `options` 参数进行设置，目的是为了决定利用数据做什么。
+
+```ruby
+def sales_graph
+  png_data = Sales.plot_for(Date.today.month)
+  send_data(png_data, type: "image/png", disposition: "inline")
+end
+```
+
+**Options:**
+
+|  参数                | 类型     | 描述 |
+|---                   |---       |---   |
+| :disposition         | string   | 建议浏览器将文件按内联方式展示（参数值为 `inline`）或者进行下载保存（参数值为 `attachment`，此参数值也是默认值）  |
+| :filename            | string   | 当浏览器保存数据时使用此参数值作为默认文件名  |
+| :status              | string   | HTTP 状态值（默认为 [200 OK]）  |
+| :type                | string   | 数据内容类型，默认是 `application/octet-stream` |
+| :url_based_filename  | boolean  | 如果此参数值不为 `ture`，并且 `:filename` 未设置，此设置将阻止 Rails 在响应头的 Content-Disposition 中提供返回路径中的文件名。一些浏览器处理文件名的国际化问题时必须指定返回路径中的文件名  |
+
+**发送文件**
+
+向客户端发送文件内容。
+
+`send_file(path, options...)`
+
+向客户端发送指定的文件。此方法可以设置请求头中 Content-Length、Content-Type、Content-Disposition 和 Content-Transfer-Encoding 的值。
+
+**Options:**
+
+|  参数         | 类型           | 描述 |
+|---            |---             |---   |
+| :buffer_size  | number         | 在流允许的情况下确定每次向浏览器发送的内容数量（需要 `:stream` 是 `true`）  |
+| :disposition  | string         | 建议浏览器使用内联方式展示（参数值为 `inline` 时）或者下载保存（参数值为 `attachment`，此参数值为默认值）  |
+| :filename     | string         | 当浏览器保存文件时默认使用的文件名。如果没有设置，默认将路径的一部分作为文件名  |
+| :status       | string         | 网络状态码（默认值为 [200 OK]  |
+| :stream       | true of false  | 如果参数值为 `false`，整个文件将被读取至服务器内存中并发送给客户端。否则，文件将按 `:buffer_size` 的设置值分块读取并传送给客户端  |
+| :type         | string         | 文件内容类型，默认值为 `application/octet-stream`  |
+
+通过在 controller 中使用 `headers` 属性可以为 `send_` 方法设置其他的头数据。
+
+```ruby
+def send_secret_file
+  send_file("/files/secret_list")
+  headers["Content-Description"] = "Top secret"
+end
+```
+
+在 348 页我们再学习如何提交文件。
+
+### 重定向
+
+HTTP 重定向是根据请求从服务器向客户端发送响应。实际上它就表示，我在此次请求时进行处理，但你需要到下一个地方查看结果。包含客户端跳转 URL 的重定向响应会携带状态信息，无论此次重定向是永久的（状态码 301）或临时重定向（状态码 307）。重定向有时用于重新组织 web 页面，客户端通过旧地址访问网页时将跳转至新地址。更常用的场景是 Rails 应用通过重定向路过请求操作直达其他的 action。
+
+重定向会由浏览器的后台处理。一般情况下，你如果想感知是重定向只能通过轻微的延迟现象和你发起请求的地址发生变化。最后也是最重要的一点，也是浏览器关注的，来自服务器的重定向与终端用户手工输入新 URL 地址是等价的。
+
+当你打算编写良好的 web 应用时重定向就显示出它的重要性。让我们参考一下一个可以提交评论的博客应用。当用户提交评论后，应用应该重新显示文章，并将新评论排列在底部。
+
+上述评论的逻辑的代码如下：
+
+```ruby
+class BlogController
+  def display
+    @article = Article.find(params[:id])
+  end
+
+  def add_comment
+    @article = Article.find(params[:id])
+    comment = Comment.new(params[:comment])
+    @article.comments << comment
+    if @article.save
+      flash[:note] = "Tank you for your valuable comment"
+    else
+      flash[:note] = "We threw your worthless comment away"
+    end
+
+    render(action: 'display')
+  end
+end
+```
+
+此处的逻辑目标是在评论提交后显示文章。为了实现此功能，开发者在 `add_comment()` 方法末尾调用了 `render(action:'display')`。它将渲染 `display` view，并向终端用户显示更新后的文章。但是从浏览器 view 的角度思考，浏览器发送 URL blog/add_comment 接着返回了文章。而浏览器关心的事情是，当前 URL 依然是 `blog/add_comment`。如果用户此时点击刷新或重新加载（有可能想看看是否有了新评论），`add_comment` URL 将再次发送至服务器。用户真正的目的是想重新显示文章和评论，但应用接收到的请求却是添加新评论。在博客应用中，无意识下多次进入会带来不便，在线上商城中，这种现象需要付出高昂的代价。
+
+在这些情况下，正确的作法应该是新增评论并重定向至 `display` action。要达到此目的需要使用 Rails 的 `redirect_to()` 方法。如果用户随后点击刷新，也只是再次调用 `display` action，而不会添加评论。
+
+```ruby
+def add_comment
+  @article = Article.find(params[:id])
+  comment = Comment.new(params[:comment])
+  @article.comments << comment
+  if @article.save
+    flash[:note] = "Tank you for your valuable comment"
+  else
+    flash[:note] = "We threw your worthless comment away"
+  end
+  redirect_to(action: 'display')
+end
+```
+
+Rails 提供了一个功能强大但操作简便的重定向体系。它可以在指定 controller 中重定向至 action（需要传递参数），或重定向至 URL（可以是服务器内的 URL，也可以是服务器外的），或者重定向至访问历史的前一个页面。下面让我们看看这三种形式。
+
+**redirect_to(action: ..., options...)**
+
+基于 `options` 的哈希数值向浏览器发送临时重定向。目标 URL 通过 `url_for()` 生成，所以这种形式的重定向方法聚集了所有 Rails 路由代码的智慧。
+
+**redirect_to(path)**
+
+重定向至提供的路径。如果路径的未以协议开头（比如 http://），当前请求的协议和端口需要预定义。此方法并不会在 URL 上执行任何重写操作，所以它不能用来创建链接至应用中 action 的路径（除非你使用 `url_for` 生成路径，或者使用命名的路由 URL 生成器）。
+
+```ruby
+def save
+  order = Order.new(params[:order])
+  if order.save
+    redirect_to action: "display"
+  else
+    session[:error_count] ||= 0
+    session[:error_count] += 1
+    if session[:error_count] < 4
+      self.notice = "Please try again"
+    else
+      # Give up -- user is clearly struggling
+      redirect_to("/help/order_entry.html")
+    end
+  end
+end
+```
+
+**redicrect_to(:back)**
+
+重定向当前请求头的 `HTTP_REFERER` 提供的 URL。
+
+```ruby
+def save_details
+  unless params[:are_you_sure] == 'Y'
+    redirect_to(:back)
+   else
+      ...
+  end
+end
+```
+
+默认情况下所有重定向都是临时的（这表示重定向只影响当前请求）。也许某些情况下你希望重定向至 URL 的重定向是永久的。在下面示例中，展示了通过设置响应头中的数值达到目的。
+
+```ruby
+headers["Status"] = "301 Moved Permanently"
+reidrect_to("http://my.new.home")
+```
+
+由于重定向方法向浏览器发送响应，所以渲染方法也适用此规则，你可以为每个请求都如此设置。
+
+直到现在我们都是孤立地学习请求和响应。Rails 也提供了一些跨请求的体系。
+
 ## 跨请求的对象及操作
+
+当一堆跨请求的状态归属于数据库并通过 Active Record 访问时，还有一些状态拥有不同的生命周期并且需要不同的管理方式。在 Depot 中，购物车数据是被存储于数据库，但定位当前购物车的信息却由 session 管理。flash 中的提示信息用于在重定向后与下一请求间交流，比如 [不能删除最后一个用户] 这样的信息。而回调是用于从 URL 中提取本地化数据。
+
+在本节中，我们将逐个学习。
 
 ### Rails Sessions
 
+Rails 的 session 是一个类哈希的结构，在跨请求情况下它依然存在。与原生 cookie 不同，session 可以处理任意对象（甚至这些对象可以被编组），session 主要用于处理需要保存的 web 应用状态信息。比如，在商场应用中，我们可以利用 session 处理多个请求间的购物车对象。`Cart` 对象便可以如同其他对象一样在应用中使用。但 Rails 在每个请求结束时才将购物车存储，更重要的是，输入请求的正确购物车是在 Rails 开始处理请求时重新存储的。所以需要使用 session，这样便可以在多个请求间保持应用状态。
+
+同时这也会导致一个有趣的问题，如果确认多请求间的数据存储在哪里？一种选择是服务器将数据传递给客户端的 cookie。这种是 Rails 的默认方式。不过它限制了容量同时增加了带宽，但也意味着服务器只用少量地管理和清理数据。要注意 cookie 中的数据是加密的（默认情况下都是加密），所以用户无法对 cookie 内容作手脚。
+
+其他部分的数据将存储在服务器。它与 cookie 中的数据共同组成了这种方式。首先，Rails 必须能够定位 session。它通过创建一个 （默认情况下）32 位的字符作为密钥（这表示它有 16^32 种可能性）。密钥也叫做 session ID，并且它是随机生成的。并且 Rails 将 session ID 作为 cookie（通过 `_session_id` 键获取）存储在客户浏览器中。因为随后的请求由浏览器向服务器发起请求，所以 Rails 可以从中还原 session ID。
+
+接着，Rails 会将 session 数据持久化在服务器端，并通过 session ID 获取。当接收到请求时，Rails 通过 session ID 查找存储的数据。获取的将是一个序列化 Ruby 对象。需要将其反序列化，并将结果存放于 controller 的 `session` 属性中，此时其中的数据便可在应用代码中操作。应用可以添加和修改数据的核心内容。当完成每个请求的流程后，Rails 会将 session 数据写回数据存储中。这种情况将持续至下次请求到来。
+
+应该向 session 中存储什么数据？你可以存储任意你需要的数据，不过有些限制和警告。
+
+  - 关于向 session 中存储哪种数据其实有些限制。相关细节依赖于你使用的存储体系（稍后我们将进行讲解）。在通常的示例中，存储于 session 中的对象必须是可序列化的（要使用 Ruby 的 Marshal 函数）。举例来说，这意味着你不能在 session 中存储 I/O 对象。
+
+> **David 提问：有关基于 cookie 的 session 的疑惑**
+>
+> 当你初次听闻 Rails 的 session 存储方案时肯定十分惊愕。实际上你是打算将数据存储在客户端吗？但按此方法将核发射代码存储在 session 中时客户端也会知晓数据。
+>
+> 是的，默认存储方法并不适合放置于客户端的机密数据。不过实际上它是一个有用的约束，它将引导你避免在 session 中存储复杂且易过期的对象数据的危险。毕竟核弹发射代码并不是十分现实的情况，我们还是得联系实际。
+>
+> 同时 cookie 还存在容易限制。cookie 只能够存储 4KB 的数据，所以你无法随心所欲地存储数据。最佳实践是存储数据的指引信息，就像存储 `cart_id` 而是整个购物车数据。
+>
+> 当然还有你所关心的安全问题，比如客户端是否能够修改 session。你希望能够保证存储数据的完整性。如果客户端能够将 `cart_id` 从 5 修改为 8 并获取其他购物车就太糟了。所幸，Rails 能够保证你重复多次轻松地获取 session，而且如果无法匹配 session 将报告相关错误。
+>
+> 这种方式还将带来其他好处，它不用在每次请求时通过数据库加载和存储数据，而且还不用负责清理它们。如果你将 session 存储在文件中或数据库中，就需要自己清理废旧的 session，这真的很让人烦恼。并没有人愿意负责清理废弃的数据。基于 cookie 的 session 知道如何在不被需要时进行清理。如此说来还有什么理由不爱它呢？
+
+  - 如果你将 Rails 的 model 对象储存于 session 中，你必须为其添加 model 声明。添加声明后从 session 取出数据反序列化时 Rails 会将其预加载并使其定义可用。如果 session 的使用被限制在一个 controller 中，需要在 controller 顶部声明。
+
+  ```ruby
+  class BlogController < ApplicationController
+    model :user_preferences
+    # ...
+  ```
+
+    不过，如果 session 可能被其他 controller 读取时（任何多 controller 的应用都存在此可能性），你可能需要在 app/controllers/application_controller.rb 中添加声明。
+
+  - 也许你并不想在 session 中存储大块的对象数据，可以考虑将它们存储于数据库中，而 session 中只存储索引数据。这对于基于 cookie 的 session 方式格外适合，特别是容量被限制为 4KB 时。
+
+  - 你可能不希望将不稳定的对象存储于 session 数据中。例如，你可能想将博客网站的文章数存储在 session 中，当然可能还考虑性能的原因。但如果这样处理，当其他用户添加文章时统计数据可能不会更新。
+
+    它会引起存储在 session 的数据只是代表当前登录的用户。如果你的应用需要验证用户这样做就不太明智。即使数据库中并不存在此用户，它们的 session 数据也要反应有效的状态。
+
+    将不稳定的数据存储于数据库中，然后将其索引数据存储在 session 中。
+
+  - 也许你并不想在 session 中保存临界信息。比如，如果你的应用通过一个请求生成了订单验证码，为了下次请求时将它存储至数据库所以暂时先将它保存在 session 中，如果用户从浏览器删除了 cookie 将会导致风提升。
+
+除此之外还有一个需要小心的地方，而且这个问题十分重要。如果将对象存储于 session 中，当你下次回到浏览器时应用检索对象。但如果你同时更新了应用，session 中的对象数据与应用中对象的类定义可能不再一致，所以此次请求将失败。此处有三种选择。一种是通过便携的 model 将对象存储于数据库中然后将 ID 值存储于 session 中。 相比 Ruby 的序列化 model 对象对 schema 的变化容错更高。第二种方案是当修改了存储数据的类时就将所有 session 删除。
+
+第三个方案稍微有些复杂。如果你向 session 键添加一个版本号，并在更新存储的数据时修改版本号，你将只能获取与应用版本号匹配的 session 数据。最后一种方案需要做许多工作，所以你要决定自己是否能够接收相应的代价。
+
+因为 session 是类哈希的结构，所以可以将多个对象存储其中，每个对象都有自己的键。对于特定的 action 也不需要使 session 失效。因为 session 是懒加载的方式获取，在不需要 session 的 action 中不引用即可。
+
 ### Session Storage
+
+当 session 存储数据时可以填写一些参数。每个参数都有自己的优点和缺点。我们将逐一列举这些参数并在最后对它们进行比较。
+
+`ActionController::Base` 的 `session_store` 属性是处理 session 存储的方法，它将属性设置给实现了存储策略的类。相应的类必须定义在 ActiveSupport::Cache::Store 模块中。你可以使用标识命名 session 的存储策略，这些标识将被转化为类的驼峰名称。
+
+**session_store = :cookie_store**
+
+这是 Rails 默认使用的 session 存储方式，一直从 2.0 版本开始使用。这种类型代表存储对象的序列化格式，它只允许存储总共 4KB 的序列化数据。我们在 Depot 应用中使用的就是此方案。
+
+**session_store = :active_record_store**
+
+使用这种方案时需要 `activerecord-session_store` gem，然后会通过 ActiveRecordStore 存储 session 数据至数据库中。
+
+**session_store = :drb_store**
+
+DRb 是一种允许 Ruby 进程在网络间分享对象的进程。使用 DRbStore 数据库管理器时，Rails 会将 session 数据存储于 DRb 服务器（在 web 应用外也可以进行管理）。多实例应用，甚至是运行在分布式服务器上时，它们可以访问同一个 DRb 存储。DRb 也是通过 `Marshal` 序列化对象。
+
+**session_store = :mem_cache_store**
+
+`memcached` 是一种由 Dormando 支持的免费使用的分布式缓存系统。`memcached` 比其他方案更加复杂，只有你已经在其他网站中使用过它后才会感兴趣。
+
+**session_store = :memory_store**
+
+这种方案在应用的本地内存中存储数据。因为不需要序列化，所以任何对象都可以保存在内存 session 中。但稍后我们会了解到，在 Rails 应用中这并不是一个好主意。
+
+**session_store = :file_store**
+
+这种方案中 session 数据被保存在平面文件中。对于 Rails 应用作用不大，因为存储内容必须为字符串。这种方案还支持其他配置参数，比如 `:prefix`、`:suffix` 和 `:tmpdir` 等。
 
 ### 对比 Session Storage 选项
 
+根据列举的 session 方案我们应该选择哪一种呢？答案是 [根据实际情况]。
+
+当涉及性能时就没有绝对情况，每个人处理的环境和场景都不尽相同。你的硬件、网络、数据库甚至是天气都可能影响 session 存储组件间的交互。我们的最佳实践是按最简单的可工作方案开始，然后再逐渐改善。如果性能下降，不要着急，先查明其中的原因。
+
+如果你的网站用户量较高，尽量存储小容量的 session 数据，并且使用 `cookie_store` 方案。
+
+如果我们因为过于简化排队内存存在方案，因为过多限制排队文件存储方案，而 `memcahed` 过犹不及，服务器端还是在 CookieStore、Active Record 存储 和 DRb 存储间作抉择。如果你需要在 session 中存储的数据比在 cookie 中存储的多，我们推荐使用 Active Record 存储方案。如果应用逐步扩张，性能将出现瓶颈，此时应该迁移到 DRb 方案。
+
 ### Session 到期及清除
 
+所有服务端的 session 存储都有一个问题，在运行中总有新的 session 被添加至存储中。所以你需要进行清理或者说释放服务器资源。
+
+当然还有其他原因导致我们要压缩 session。许多应用都不需要永久的 session。当用户从浏览器登录时，应该需要实施一些只有用户登录后才采用的规则，当他们登出或者长时间没有使用应用时，这些 session 需要被终结。
+
+cookie 保存的 session ID 失效时也会造成影响。不过这个开放的功能会被终端用户滥用。这种糟糕情况对应失效 cookie 的 session 无法被序列化。
+
+因此我们建议你通过简单移除服务端的 session 数据使 session 失效。浏览器随后的请求将包含已经被删除的 session ID，应用也就无法获取 session 数据，于是 session 也就清除了。
+
+要实现这种失效方案需要依赖正在使用的存储体系。
+
+对于 Active Record 的 session 存储需要在 `sessions` 表中使用 `updated_at` 列。最后一小时没有发生变化的 session 也需要删除（要忽略白天存储时间的变化），这种方案可能通过 SQL 实现清除任务，如下：
+
+```sql
+delete from sessions where now() - updated_at > 3600;
+```
+
+对于 DRb 存储方案，可以通过 DRb 服务进行完成失效处理。你可以在 session 数据旁中记录生成时的时间截。然后运行另一个线程（也可以是额外的进程）定期删除数据。
+
+在所有的示例中，当 session 不再被需要时通过调用 `reset_session()` 应用将帮助你删除它们（例如，当用户登出时）。
+
 ### Flash：Action 间的交流方式
+
+当我们通过 `redirect_to()` 将控制权交由其他 action 时，浏览器会生成另一个请求调用 action。新请求会在新生成的 controller 对象中被处理，原先 action 中赋值的实例变量对新 action 不再产生作用。但有时我们需要在两个实例间进行交互，通过 *flash* 这个工具便可以实现。
+
+flash 是数据的临时便笺。它可以像哈希和 session 数据一样操作，因此通过键存储数据稍后恢复它。不过它有一个专有属性。默认情况下在一个请求的进程中存储的数据也可以在下一个请求的进程中使用。一旦第二个请求进程结束，flash 中的数据将被移除。
+
+flash 最常用的场景就是从一个 action 向下一个 action 传递错误和信息。现在的目标是在第一个 action 中处理一些条件，并创建一条信息描述这些条件，然后重定向至另一个 action 中。通过在 flash 中存储信息，第二个 action 便可以获取信息，同时也可以在 view 中使用这些信息。在 125 页就有一个实际用例。
+
+有时在向当前 action 的模板传递信息时 flash 会带来便利。比如，`display()` 方法想在正常时显示一个樱桃色的横幅，然后打印提示信息。这种情况并不需要将信息传递给下一个 action，它只在当前请求中使用。要实现这个功能需要使用 `flash.now`，只需要更新 flash 而不用增加 session 数据。
+
+`flash.now` 会创建一个临时数据，而 `flash.keep` 的功能相反，它可以使当前 flash 中的信息在其他请求的生命周期中有效。如果你没有向 `flash.keep` 提供参数，所有的 flash 数据都将被保留。
+
+flash 不止能够存储字符信息，你也可以通过它在 action 之间传递所有种类的信息。很明显，对于需要更长存储周期的信息你可以使用 session（也可以结合数据库）存储，但如果你想从一个请求向下一个请求传递参数时 flash 是更佳选择。
+
+因为 flash 数据是存储于 session 中，所以常见规则都有效。需要特别声明的情况是每个对象都需要序列化。我们强烈建议只通过 flash 传递简单对象。
 
 ### 回调
 
