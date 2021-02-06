@@ -88,7 +88,7 @@ HTML 提供了许多方法收集表单数据。一些更常见的方法在下图
     <%= form.label :red %>
     <%= form.radio_button :color, 'yellow' %>
     <%= form.label :yellow %>
-    <%=label form.radio_button :color, 'green' %>
+    <%= form.radio_button :color, 'green' %>
     <%= form.label :green %>
   </p>
   <p>
@@ -98,7 +98,7 @@ HTML 提供了许多方法收集表单数据。一些更常见的方法在下图
     <%= form.check_box :mustard %>
     <%= form.label :mustard %>
     <%= form.check_box :mayonnaise %>
-    <%=check_box form.label :mayonnaise %>
+    <%= form.label :mayonnaise %>
   </p>
   <p>
     <%= form.label :priority %>:
@@ -123,7 +123,7 @@ placeholder 是许多 HTML5 提供的微小但美观实用的特性之一。即�
 
 尽管这些方法的差异是浏览器导致的，但如果没有额外支持的情况下它们将按原始形态展示，也就是不加任何修饰的输入框。再说一次，不作为便无所得。如果你打算显示一个邮箱地址的输入框，便不要单纯使用 `text_field()`，而首先应该考虑使用 `email_field()`。
 
-12、22 和 32 行通过三种不同的方式提供了约束条件。尽管不同的浏览器显示会有差异，但这种方式是跨浏览器时的最佳选择。`select()` 特别灵活，它基于简单的 `Enumeration` 显示，也就是一组配对的名字及数据，或者使用 `Hash`。许多表单的 option 方法都可以通过不同的数据源生成列表，包括数据库这种数据源。
+12、22 和 32 行通过三种不同的方式提供了约束条件。尽管不同的浏览器显示会有差异，但这种方式是跨浏览器时的最佳选择。`select()` 特别灵活，它基于简单的 `Enumeration` 显示，也就是一组成对的名字及数据，或者使用 `Hash`。许多表单的 option 方法都可以通过不同的数据源生成列表，包括数据库这种数据源。
 
 最后 37 行和 42 行分别展示了关于日期和时间的提示。正如你所期望的，Rails 在此处也提供了许多选项。
 
@@ -153,7 +153,7 @@ placeholder 是许多 HTML5 提供的微小但美观实用的特性之一。即�
 
 Rails 还进行了更加深入的集成。看看前面图像中的 `.html.erb` 文件，我们可以看见模板使用一组辅助方法创建了 HTML 表单，比如 `form_for()` 和 `text_field()` 方法。
 
-在继续之前，`params` 还会用于非简单文本的场景。比如上传文件，我们会在接下来学习。
+在继续之前，`params` 不止用于非简单文本的场景。比如上传文件，我们会在接下来学习。
 
 ## Rails 应用中提交文件
 
