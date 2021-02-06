@@ -859,11 +859,63 @@ flash 不止能够存储字符信息，你也可以通过它在 action 之间传
 
 ### 回调
 
+回调允许你在 controller 中写代码，并包装 action 的执行流程，你可以编写一堆代码然后在一些 action 前后调用（或者 controller 子类的 action 前后）。它确实是一种实用的工具。通过回调，我们可以实现授权 schema，记录日志，压缩响应，甚至自定义响应。
+
+Rails 支持三种类型的回调：前置、后置和环绕。回调的调用优先级仅次于 action。回调的调用依赖于你如何定义它们，甚至它们还可以在 controller 中执行方法，或者在它们运行时传递 controller 对象。不仅如何，回调都可以获取请求和响应的详情，以及其他的 controller 属性。
+
 #### 前置和后置回调
+
+正如它们名字所表达的一样，前置和后置回调分别会在 action 之前和之后调用。Rails 为每个 controller 维护了两个回调链。当 controller 的 action 正在执行时，它将先执行此调用链前的所有回调。后置回调将在 action 执行完后执行。
+
+回调是被动的，它由执行的 controller 管理行为。不过回调也可以在请求的处理过程中进行更多活动。如果前置回调返回 `false`，回调链的流程将结束，并且 action 不再运行。回调也可以渲染输出内容或者重定向请求，不过这将导致原本被调用的 action 被跳过。
+
+在 202 页的例子中我们使用回调对权限进行了认证。如果当前的 session 没有登录用户信息时认证方法将重定向至登录界面。接着我们将 administration contoller 中的认证方法作为所有 action 的前置回调。
+
+声明回调时也可以使用 block 和类名。如果指定使用 block，它将在当前 controller 中作为参数被调用。如果使用的是类，它的 `fileter()` 类方法将被 controller 作为参数调用。
+
+默认情况下，回调可以应用于所有 controller 的 action（以及任意 controller 子类）。你也可以通过 `:only` 配置限制回调可以应用的 action，还有 `:except` 选项可以排除不需要应用回调的 action。
+
+`before_action` 和 `after_action` 声明都处于 controller 的回调链。使用变体方法 `prepend_before_action()` 和 `prepend_after_action()` 可以将回调放置于调用链之前。
+
+后置回调可以用于修改已经被 action 处理完成的响应结果，必要情况下可以修改响应头和响应体内容。有些应用通过这种技术对 controller 模板生成的内容进行全局替换（比如，可以在响应体中将 `<customer/>` 替换为用户名）。还有其他用途，如果浏览器支持的话甚至可以用来压缩响应。
+
+环绕回调会包围被执行的 action。你可以使用两种方式编写环绕回调。第一种，回调是单独的一块代码，在 action 执行前被调用。如果回调代码是由 `yield` 执行，就执行 action。当 action 执行结束回调代码将继续执行。
+
+因此，在 `yield` 的代码就如同前置回调，`yield` 之后的代码就如同后置回调。如果回调代码从没有调用 `yield`，action 将不会运行，如果在 action 被执行前返回 `false` 效果与前置回调的一样。
+
+环绕回调的好处是可以保持调用 action 的上下文。
+
+最好给环绕回调的方法取名 `around_action`，你可以向它传递 block 或 filter 类。
+
+如果你使用 block 作为回调，它需要传递两个参数，分别是 controller 对象和 action 代理。通过第二个参数调用 `call()` 可以操作原来的 action。
+
+第二种形式允许你传递一个对象作为回调。这个对象必须实现 `filter()` 方法。此方法可以接收 controller 对象，通过 controller 对象可以调用 action。
+
+如同前置和后置回调，环绕回调也可以使用 `:only` 和 `:except` 参数。
+
+环绕回调默认情况下以不同的方式加入回调链，第一个添加的环绕回调方式将被优先执行。随后添加的环绕回调将内嵌于已经存在的环绕回调中。
 
 #### 回调的继承
 
+如果你继承了一个包含回调的 controller，此回调会以同样的效果在子类中运转。但是定义在子类中的回调便不能在父类中运行。
+
+如果你不需要在子类中运行某个回调，可以通过 `skip_before_action` 和 `skip_after_action` 声明重写默认调用流程。这两个声明同样接收 `:only` 和 `:except` 参数。
+
+通过 `skip_action` 可以跳过所有 action 回调（无论是前置、后置还是环绕）。不过，如果你指定方法名（使用标识）它将为此方法运行回调。
+
+我们在 202 页使用了 `skip_before_action`。
+
 ## 总结
+
+我们学习了 Action Dispatch 和 Action Controller 如何合作，并赋予了我们的服务处理请求和响应的能力。关于它们的重要性不言而喻。在最近接触的应用中，它们在应用最基本的地方赋予其创造力的表达。尽管 Active Record 和 Action View 不是被动操作，但仍然需要路由和 controller 中的 action 为其搭建桥梁。
+
+我们以 REST 开启本章，它是用于 Rails 路由请求的思想源头。然后了解了如何提供七个基本的 action 以及添加更多的 action。接着学习了如何挑选数据表达方式（例如 JSON 或 XML），以及如何测试路由。
+
+后面我们了解了 action 的环境也就是 Action Controller，它提供了渲染和重定向方法。最后，还学习了 session、flash 和回调，这些技术都可以在 controller 中使用。
+
+在介绍知识点的同时我们还穿插了 Depot 中相应的技术应用。现在，相关技术的使用已经展现眼前，同时背后的理论你也了若指掌，如今能够限制你对这些理论理论应用的只有你的创造力。
+
+在下一章中，我们将继续学习 Action Pack 中的组件，也就是 Action View，它主要用于处理结果渲染。
 
 ****
 
