@@ -157,17 +157,409 @@ Rails 还进行了更加深入的集成。看看前面图像中的 `.html.erb` �
 
 ## Rails 应用中提交文件
 
+也许你的应用提供了提交文件的功能。比如，bug 报告系统需要用户提交日志文件及代码样例用于跟踪问题，博客网站用户也会为文章上传封面图片。
+
+在 HTTP 中，通过 *multipart/form-data* POST 方式上传文件。按名字理解需要通过表单生成此类信息。在表单中，你可以编写一至多个 `type="file"` 的 `<input>` 标签。当浏览器渲染后，用户可以在此类型的输入框中选择上传文件。随后提交表单，被选择的文件将与表单中其他数据一同被传送至服务器。
+
+为了说明文件上传的流程，我们需要展示一段上传图片的代码，并且图片需要携带一段评论信息。要实现此功能，首先要创建 `pictures` 表存储数据。
+
+```ruby
+class CreatePictures < ActiveRecord::Migration
+  def change
+    create_table :pictures do |t|
+      t.string :comment
+      t.string :name
+      t.string :content_type
+      # If using MySQL, blobs default to 64k, so we have to give
+      # an explicit size to extend them
+      t.binary :data, :limit => 1.megabyte
+    end
+  end
+end
+```
+
+同时还需要创建上传文件的 controller 说明流程。`get` action 是一种约定，它只是创建一个新的图片对象并渲染表单。
+
+```ruby
+# controllers/upload_controller.rb
+
+class UploadController < ApplicationController
+  def get
+    @picture = Picture.new
+  end
+  # . . .
+
+  private
+    # Never trust parameters from the scary internet, only allow the white
+    # list through.
+    def picture_params
+      params.require(:picture).permit(:comment, :uploaded_picture)
+    end
+end
+```
+
+`get` 模板包含上传图片的表单（以及评论）。要注意我们是重写覆盖通过响应返回数据的字符类型的。
+
+```html
+<!-- views/upload/get.html.rb -->
+
+<%= form_for(:picture,
+             url: {action: 'save'},
+             html: {multipart: true}) do |form| %>
+
+    Comment:             <%= form.text_field("comment") %><br>
+    Upload your picture: <%= form.file_field("uploaded_picture") %><br>
+
+    <%= submit_tag("Upload file") %>
+<% end %>
+```
+
+表单除了上面代码外没有其他需要注意的地方。图片通过 `updated_picture` 参数上传。但是数据库并没有包含此字段。这表示在 model 中肯定使用了神奇的手法。
+
+```ruby
+# models/picture.rb
+
+class Picture < ActiveRecord::Base
+
+  validates_format_of :content_type,
+                      with: /^image/,
+                      message: "must be a picture"
+
+  def uploaded_picture=(picture_field)
+    self.name         = base_part_of(picture_field.original_filename)
+    self.content_type = picture_field.content_type.chomp
+    self.data         = picture_field.read
+  end
+
+  def base_part_of(file_name)
+    File.basename(file_name).gsub(/[^\w._-]/, '')
+  end
+end
+```
+
+我们定义了 `uploaded_picture=()` 方法接收表单上传的文件。由表单返回的对象是一个混杂的数据。它与文件类似，因此我们可以通过 `read()` 方法读取其中的内容，这也是我们需要从 `data` 字符读取数图片数据的原因。图片数据中拥有 `content_type` 和 `original_filename` 属性，这都是上传文件附带的元数据。接收器方法将这些信息逐个分离，并组织为对象存储于数据库中。
+
+在 model 中我们还添加了一个文件类型验证，它将检验文件类型是否符合 `image/xxx` 形式。因为我们并不希望有 JavaScript 文件上传。
+
+controller 中的 `save` action 也是约定之一。
+
+```ruby
+# controllers/upload_controller.rb
+
+def save
+  @picture = Picture.new(picture_params)
+  if @picture.save
+    redirect_to(action: 'show', id: @picture.id)
+  else
+    render(action: :get)
+  end
+end
+```
+
+此时我们已经在数据库中存储了一张图片，但我们要如何展示它呢？一种方式是提供图片的 URL 并使用图片标签链接图片。比如，我们可以通过 upload/picture/123 返回 ID 为 123 的图片。然后通过 `send_data()` 向浏览器传输图片。不过我们要设置文件名及文件类型，只有这样浏览器才可以解析数据，并在用户选择存储图片时提供默认文件名。
+
+```ruby
+# controllers/upload_controller.rb
+
+def picture
+  @picture = Picture.find(params[:id])
+  send_data(@picture.data,
+            filename: @picture.name,
+            type: @picture.content_type,
+            disposition: "inline")
+end
+```
+
+最后我们要实现 `show` action，通过它显示图片和评论。此 action 将直接加载图片 model 对象。
+
+```ruby
+# controllers/upload_controller.rb
+
+def show
+  @picture = Picture.find(params[:id])
+end
+```
+
+在模板中，图片标签将链接返回图片数据的 action。在下图中，我们可以看出 `get` 和 `show` action 是其中的核心。
+
+![Uploading a file](https://i.loli.net/2021/02/07/KEHoX7q9sDbBYf3.png)
+
+```html
+<!-- views/upload/show.html.erb -->
+
+<h3><%= @picture.comment %></h3>
+
+<img src="<%= url_for(:action => 'picture', :id => @picture.id) %>/>
+```
+
+如果你想要通过更简单的方式上传和存储图片，可以了解一下 thoughtbot 的 Paperclip 或 Rick Olson 的 attachment_fu 插件。
+
+创建一个包含所需字段的数据库表（在 Rick 的网站上有说明），插件将自动管理上传的数据和元数据。不像我们之前的方式，它可以将上传在文件系统或数据库中的文件进行存储。
+
+表单和文件上传的例子中使用了 Rails 的辅助方法。接下来我们要展示如何自定义辅助方法，并且一些 Rails 提供了辅助方法。
+
 ## 使用辅助方法
+
+之前我们已经说过模板中是可以编写代码的。如今我们将修改声明。在模板中编写代码是大家都接受的，毕竟它可以完成动态内容的展示，但是在模板中增添过多代码便无法容忍。
+
+有这种情绪主要有三个原因。首先，在 view 端添加过多代码容易导致代码质量下划，并且在模板中添加应用级的函数。这明显是一种不好的形式，因为我们都希望将应用级的方法存放在 controller 和 model 层，以便随处复用。当你换个角度看待应用时将更容易成功。
+
+第二个原因是 `html.erb` 是基于 HTML 的。当你编写此类模板时就相当于在编写 HTML 文件。甚至如果你拥有布局设计师时，他们更愿意你像 HTML 一样处理模板。在模板中添加过多 Ruby 代码会让设计师的工作难以开展。
+
+最后一个原因是测试嵌入 view 中的代码困难重重，所以建议将代码单独隔离在辅助模块中，这将使单元测试更加容易开展。
+
+Rails 为表达辅助方法提供了良好的方案。辅助方法作为模块中的一个方法用于支持 view。辅助方法对于输出内容十分重要。继承于模板行为的辅助方法可以生成 HTML（或者 XML，或者 JavaScript）。
 
 ### 自定义辅助方法
 
+每个 controller 默认可获取它们自身的辅助模块。而且，对于应用级的辅助模块会命名为 `application_helper.rb`。Rails 设置了规定帮助 controller 和 view 链接到相应的辅助模块。使所有的 view 辅助方法对所有的 controller 都可用是一种不错的实践。ProductController 关联的 view 的辅助方法按约定被命名为 `ProductHelper`，并且归置在 app/helpers/product_helper.rb 文件中。你不需要记得所有的细节，因为 `rails generate controller` 脚本会为你自动创建相应的辅助模块。
+
+在 149 页中，我们创建了 `hidden_div_if()` 辅助方法，它的功能是在指定情况下隐藏购物车。同样的技术也可以清除应用的布局。我们有如下代码：
+
+`<h3><%= @page_title || "Pragmatic Store" %></h3>`
+
+让我们将模块中的代码转移至辅助方法中。因为我们的目标是 store controller，所以需要在 app/helpers/store_helper.rb 中编写代码。
+
+```ruby
+module StoreHelper
+  def page_title
+    @page_title || "Pragmatic Store"
+  end
+end
+```
+
+然后在 view 中调用辅助方法。
+
+`<h3><%= page_title %></h3>`
+
+(如果还想消除更多的代码重复，我们可以将标题的渲染代码迁移至 partial 模板中，于是所有 controller 的 view 都可以共用，但我们在 363 页才讨论 partial 模板）。
+
 ### 格式化及链接辅助方法
 
-### 链接至其他页面和资源
+Rails 已经提供了许多现成的辅助方法，并且对所有 view 都有效。在本节中我们希望你亲自尝试，并且在 Action View 的 RDoc 中你将了解到更多辅助方法。
+
+#### 格式化辅助方法
+
+有些辅助方法是关于日期、数字和文本的。
+
+`<%= distance_of_time_in_words(Time.now, Time.local(2013, 12, 25)) %>` => 4 个月
+
+`<%= distance_of_time_in_words(Time.now, Time.now + 33, include_seconds: false) %>` => 1 分钟
+
+`<%= distance_of_time_in_words(Tiem.now, Time.now + 33, include_seconds: true) %>` => 半分钟
+
+`<%= time_ago_in_words(Time.local(2012, 12, 25)) %>` => 7 个月
+
+`<%= number_to_currency(123.45) %>` => $123.45
+
+`<%= number_to_currency(234.56, unit: "CAN$", precision: 0) %>` => CAN$235
+
+`<%= number_to_human_size(123_456) %>` => 120.6 KB
+
+`<%= number_to_percentage(66.66666) %>` => 66.667%
+
+`<%= number_to_percentage(66.66666, precision: 1) %>` => 66.7%
+
+`<%= number_to_phone(2125551212) %>` => 212-555-1212
+
+`<%= number_to_phone(2125551212, area_code: true, delimiter: " ") %>` => (212) 555 1212
+
+`<%= number_with_delimiter(12345678) %>` => 12,345,678
+
+`<%= number_with_delimiter(12345678, delimiter: "_") %>` => 12_345_678
+
+`<%= number_with_precision(50.0/3, precision: 2) %>` => 16.67
+
+`debug()` 方法会通过 YAML 格式显示辅助方法的参数，并展示用于 HTML 界面的计算结果。当相查找 model 对象数据或请求参数时这将有所帮助。
+
+ `<%= debug(params) %>`
+
+还有一组处理文本的辅助方法。这些辅助方法可以清空字符串和强调字符串中的单词。
+
+`<%= simple_format(@trees) %>`
+
+格式化字符串，进行段落分隔。比如提供了 Joyce Kilmer 的诗 Trees 普通文本，此方法将按下述形式为文本添加 HTML 格式。
+
+`<p> I think that I shall never see <br/>A poem lovely as a tree.</p><p>A tree whose hungry mouth in prest <br/>Against the sweet earth's flowing breast;</p>`
+
+`<%= excerpt(@trees, "lovely", 8) %>` =>
+
+...A poem lovely as a tre...
+
+`<%= highlight(@trees, "tree") %>` =>
+
+`I think that, I shall never see A poem lovely as a <strong class="highlight">tree</strong>. A <strong class="highlight">tree</strong> whose hungry mouth is prest Against the sweet earth's flowing breast;`
+
+`truncate(@trees, length: 20) %>` =>
+
+I think that I sh...
+
+下面的方法是使名词复数化的。
+
+`<%= pluralize(1, "person") %> but <%= pluralize(2, "person") %>` =>
+
+1 person but 2 people
+
+如果你想制作精良的网站，并能将 URL 和邮箱地址超链接化，辅助方法能够帮助到你。同样也可以将文本处理为超链接。
+
+回到 73 页，我们了解到 `cycle()` 方法可以会根据调用时的序列返回连续的数据，必要情况下可以重复使用此序列。我们通常使用此方法为表格和列表创建两种风格的行。` current_cycle()` 和 `reset_cycle()` 也同样有效。
+
+最后，如果你已经开发了博客网站的一些功能，或你为商铺应用增加了评论功能，你可以使用户能够使用 Markdown（BlueCloth）或富文本（RedCloth）方式编写评论。这些都是简单的文字格式编辑器，它使编辑文字更加方便、更友好地添加格式，并将文字转化为 HTML 格式。
+
+#### 链接至其他页面和资源
+
+`ActionView::Helpers::AssetTagHelper` 和 `ActionView::Helpers::UrlHelper` 模块包含一些链接当前模板额外资源的方法。通常我们都使用 `link_to()`，它将为应用中的其他 action 创建超链接。
+
+`<%= link_to "Add Comment", new_comments_path %>`
+
+`link_to()` 第一个参数用于显示链接文字，接下来的参数是字符串或哈希值，主要用于指定链接目标。
+
+第三个参数是用于生成链接的 HTML 属性。
+
+`<%= link_to "Delete", product_path(@product), {class: "dangerous", method: 'delete'} %>`
+
+第三个参数支持额外两个改变链接行为的参数。浏览器中的每个元素都可以应用 JavaScript。
+
+`:method` 参数是一个后门，它允许你创建应用中链接，就像由 POST、PUT、PATCH 或 DELETE 创建的请求。当链接被点击时创建提交请求的 JavaScript 将被执行，如果浏览器不支持 JavaScript 将使用 GET 请求。
+
+`:data` 参数用于设置自定义属性。最常用的是 `:confirm` 参数，它将显示一个短信息。如果使用此参数 JavaSript 驱动将显示此信息，并且在链接跳转前获取用户的确认。
+
+`<%= link_to "Delete", product_path(@product), method: :delete, data: { confirm: 'Are you sure?' } %>`
+
+`button_to()` 与 `link_to()` 的功能相似，差别在于为表单生成一个按钮而不是超链接。链接至有副作用的 action 时更愿意使用此方法。但是这些按钮都存在于自身的表单中，同时也会引入一些限制，它们无法使用内联显示，也不能出现在其他表单内部。
+
+Rails 也提供条件化的链接方法，它的功能是如果条件符合就生成超链接，否则就返回链接文本。`link_to_if()` 和 `link_to_unless()` 都可以接收条件参数，其他的参数与 `link_to()` 的一致。如果条件是 `true` （对于 `link_to_if`）或者 `false`（对于 `link_to_unless`）将使用余下的参数生成超链接，否则链接名称将以普通文本形式显示（无超链接效果）。
+
+`link_to_unless_current()` 可以在侧边栏创建菜单，并且将当前页面名字显示为普通文本，其他页面菜单项显示为超链接。
+
+```html
+<ul>
+<% %w{ create list edit save logout }.each do |action| %>
+  <li>
+    <%= link_to_unless_current(action.capitalize, action: action) %>
+  </li>
+<% end %>
+</ul>
+```
+
+`link_to_unless_current()` 也可以通过 block 判断提供的 action 是否为当前 action，可以高效地为链接提供变化。`current_page()` 也是一个辅助方法，它可以检测当前的 URI 与通过参数生成的是否一致。
+
+`link_to` 与 `url_for` 一样都支持绝对 URL。
+
+`<%= link_to("Help", "http://my.site/help/index.html") %>`
+
+`image_tag()` 能创建 `<img>` 标签。`:size` 参数（也就是表单的宽乘以高）或者分别用宽和高都可以定义图片的大小。
+
+```html
+<%= image_tag("/assets/dave.png", class: "bevel", size: "80x120") %>
+<%= iamge_tag("/assets/andy.png", class: "bevel", width: "80", height: "120") %>
+```
+
+如果你没有使用 `:alt` 参数，Rails 将会合成图片文件名。如果文件不是以斜杠字符开头，Rails 默认它位于 app/assets/images 路径中。
+
+结合 `link_to()` 和 `image_tag()` 可以生成带超链接的图片。
+
+```html
+<%= link_to(image_tag("delete.png", size: "50x20"),
+            product_path(@product),
+            data: { confirm: "Are you sure?" },
+            method: :delete)
+%>
+```
+
+`mail_to()` 会创建 `mailto:` 超链接，当点击此链接时会加载用户的邮箱应用。它会将邮箱地址作为链接名字，然后是一组 HTML 参数。在参数中也可以使用 `:bcc`、`:cc`、`:body` 和 `:subject` 初始化邮件相应的字段。最后神秘参数 `encode: "javascript"` 可以掩藏客户端的链接，避免网络蜘蛛从你的网站中获取邮箱地址。不过它也就意味着如果不在浏览器中禁掉 JavaScript 用户将无法看到邮箱链接。
+
+```html
+<%= mail_to("support@pargprog.com", "Contact Support",
+            subject: "Support question from #{@user.name}",
+            encode: "javascript") %>`
+```
+
+虽然这是表单的弱项，但你可以通过 `:replace_at` 和 `:replace_dot` 替换艾特特号和名字中的点号。它对于愚蠢的邮箱地址收集器已经足够了。
+
+`AssetTagHelper` 模块也包含引用样式表和 JavaScript 代码的方法，并且可以创建自动发现的 Atom 订阅链接。我们在 Depot 的布局中创建了链接，分别在 `<head>` 中使用了 `stylesheet_link_tag()` 和 `javascript_link_tag()` 方法。
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+<%= stylesheet_link_tag    "application", media: "all",
+    "data-turbolinks-track" => true %>
+<%= javascript_include_tag "application", "data-turbolinks-track" => true %>
+<%= csrf_meta_tags %>
+</head>
+```
+
+`javascript_include_tag()` 方法可接收一组 JavaScript 文件名（假设保存在 assets/javascripts 路径中），并且在创建的 HTML 中加载这些文件。对于 `:all` `javascript_include_tag` 使用 `:default` 作为参数值，Rails 便可以快捷地加载 jQuery.js。
+
+RSS 或 Atom 链接也在 `<head>` 中指向应用的 URL。当 URL 被访问时，应用应该返回相应的 RSS 或 Atom XML。
+
+```html
+<head>
+  <%= auto_discovery_link_tag(:atom, products_url(format: 'atom')) %>
+</head>
+```
+
+最后 `JavaScriptHelper` 模块还定义了一些辅助 JavaScript 的方法。它们可以生成运行浏览器的 JavaScript 片段，既能产生动态效果也可以与应用完成交互。
+
+默认情况下，图像与样式表资源分别在 assets 文件夹的 images 路径和 stylesheets 路径下。如果静态资源引用的标签是以斜杠开头，表示使用绝对路径。有时静态资源也会被转移出应用外或者转移至应用中的其他地方。可以配置 `asset_host` 修改静态资源基准路径：
+
+`config.action_controller.asset_host = "http://media.my.url/assets"`
+
+尽管辅助方法涉及广泛，但 Rails 已经提供了许多，到具体模块我们还会介绍相应的辅助方法，不过还是有一些已经失效或者转移到与 Rails 不同步的插件中。现在是个回顾在 256 页生成的在线文件的好时机，再看看 Rails 还提供哪些辅助方法。
 
 ## 使用布局和 Partial 减少维护
 
+本章中我们已经学习过将一堆代码隔离后的模板。但在 Rails 后台中还有一个按 DRY 思想提出的方案，它的目标也是消除重复。尽管是常规的网站但依然存在许多重复。
+
+  - 许多页面都共享头、尾和侧边栏。
+
+  - 多个页面可以包含相同的 HTML 渲染片段（比如博客网站中的需要在多个地方展示文章）。
+
+  - 同一个函数可能出现在多个地方。许多网站都有标准搜索组件，或者轮询组件。
+
+Rails 提供布局和 partial 降低在三种情形中的重复。
+
 ### 布局
+
+Rails 可以渲染内嵌了其他页面的页面。根据这个特性我们可以将 action 的输出内容显示在一个全局的页面框架中（框架包括标题、脚注和侧边栏）。实际上，如果你已经使用脚手架 `generate` 生成的应用，初始时就可以使用布局。
+
+当 Rails 接收请求并需要渲染模板时实际上是渲染了两个模板。很明显，其中一个是你所要求渲染的（如果没有明确需要渲染的内容默认就是与 action 名字相应的模板）。除此之外 Rails 还需要渲染布局模板（下面我们会讨论它是如何找到布局模板的）。当它找到布局模板时便会将 action 输出的内容插入由布局模板生成的 HTML 中。
+
+接着看看布局模板：
+
+```html
+<html>
+  <head>
+    <title>Form: <%= controller.action_name %></title>
+    <%= stylesheet_link_tag 'scaffold' %>
+  </head>
+  <body>
+    <%= yield :layout %>
+  </body>
+</html>
+```
+
+布局模板会返回标准的 HTML 页面，其中包含 `<head>` 和 `<body>` 部分。它将当前 action 的名称作为页面标题并引入的 CSS 文件。在 `<body>` 中调用了 `yield`，这就是神奇的地方。当 action 的模板被渲染时，Rails 会将内容存储起来并标记为 `:layout`。在布局模板中，调用 `yield` 会获取文本。实际上，`:layout` 是在渲染时返回的默认内容，所以可以使用 `yield` 替代 `yield :layout`。不过我们个人更喜欢明确一些的版本。
+
+如果 `my_action.html.erb` 模板包含下列内容：
+
+`<h1><%= @msg %></h1>`
+
+浏览器中可以看到下列 HTML：
+
+```html
+<html>
+  <head>
+    <title>Form: my_action</title>
+    <link href="/stylesheet/scaffold.css" media="screen"
+          rel="Stylesheet" type="text/css" />
+  </head>
+  <body>
+    <h1>Hello, World!</h1>
+  </body>
+</html>
+```
 
 ### 定位布局文件
 
