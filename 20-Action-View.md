@@ -563,15 +563,256 @@ Rails 可以渲染内嵌了其他页面的页面。根据这个特性我们可�
 
 ### 定位布局文件
 
+也许你已经开始期待，Rails 已经为布局文件定义了默认路径，但如果你需要修改也可以重新配置。
+
+布局文件是按 controller 区分的。如果当前请求由 store controller 处理，Rails 默认会在 app/views/layouts 中查找名为 store 的布局文件（扩展名为 `.html.erb` 或 `.xml.builder`）。如果在 layouts 文件夹中创建了布局文件 application，它将影响所有没有定义布局的 controller。
+
+你可以在 controller 中使用 `layout` 声明重写。最简单的情况是向声明提供布局名称。下面的声明将为 store controller 中的 action 使用 `standard.html.erb` 或 `standard.xml.builder` 模板。在 app/views/layouts 路径下可找到布局文件。
+
+```ruby
+class StoreController < ApplicationController
+  layout "standard"
+  # ...
+end
+```
+
+通过 `:only` 和 `:except` 指定哪些 action 可应用布局文件。
+
+```ruby
+class StoreController < ApplicationController
+  layout "standard", except: [ :rss, :atom ]
+  # ...
+end
+```
+
+对 layout 声明设置为 `nil` 将关闭 controller 的布局。
+
+有时我们想同时改变一组页面的显示效果。比如，博客网站在用户登录后需要显示不同观感的侧边栏菜单，或者在网站下线维护时需要使用另外的页面显示。Rails 利用动态布局满足此功能。如果 `layout` 声明的参数是标识，它表示 controller 中同名的实例方法将返回布局文件名字。
+
+```ruby
+class StoreController < ApplicationController
+  layout :determine_layout
+
+  #...
+  private
+  def determine_layout
+    if Store.is_closed?
+      "store_down"
+    else
+      "standard“
+    end
+  end
+end
+```
+
+如果直接使用 `layout` 重新设置布局文件，controller 的子类也继承使用父类的此声明。最后，个别 action 会通过设置 `render()` 方法 `:layout` 参数指定需要的布局文件（或者不使用布局）。
+
+```ruby
+def rss
+  render(layout: false) # never use a layout
+end
+
+def checkout
+  render(layout: "layout/simple")
+end
+```
+
+### 向布局文件传递参数
+
+布局模板也可以访问普通模板能够使用的数据。而且普通模板中的实例变量也可以在布局模板中使用（因为常规模板是在布局模板被调用前渲染）。这些信息都可以在布局模板中用于参数化头或菜单。比如，布局文件中包含下列内容：
+
+```html
+<html>
+  <head>
+    <title><%= @title %></title>
+    <%= stylesheet_link_tag 'scaffold' %>
+  </head>
+  <body>
+    <h1><%= @title %></h1>
+    <%= yield :layout %>
+  </body>
+</html>
+```
+
+普通模板可以通过赋值给 `@title` 设置标题。
+
+```html
+<% @title = "My Wonderful Life" %>
+<p>
+  Dear Diary:
+</p>
+<p>
+  Yesterday I had pizza for dinner. It was nice.
+</p>
+```
+
+实际上我们可以更长远地考虑一下。使用 `yield :layout` 将模板内嵌至布局中让你在模板中可以生成任意内容，也就是接着还可以内嵌至其他模板中。
+
+比如，不同的模板需要将自己的特异化信息添加至标准化页面的侧边栏中。在这些模板中可以使用 `content_for` 定义内容，然后通过 `yield` 在布局模板中将这些内容内嵌至侧边栏。
+
+在每个常规模板中，向 `content_for` 提供一个在 block 中渲染的内容的名称。这段内容将存储于 Rails 中，并且还会构成由模板生成的输出结果。
+
+```html
+<h1>Regular Template</h1>
+
+<% content_for(:sidebar) do %>
+  <ul>
+    <li>this text will be rendered</li>
+    <li and saved for later</li>
+    <li>it may contain <%= "dynamic" %> stuff</li>
+  </ul>
+<% end %>
+
+<p>
+  Here's the regular stuff that will appear on
+  the page rendered by this template.
+ </p>
+```
+
+接着在布局模板中通过 `yield :sidebar` 向页面的侧边栏引入 block 中的内容。
+
+```html
+<!DOCTYPE ... >
+<html>
+  <body>
+    <div class="sidebar">
+      <p>
+        Regular sidebar stuff
+      </p>
+      <div class="page-specific-sidebar">
+        <%= yield :sidebar %>
+      </div>
+    </div>
+  </body>
+</html>
+```
+
+同样的技术也可以用来向布局文件的 `<head>` 部分添加 JavaScript 方法，创建指定菜单栏等等。
+
 ### Partial 页面模板
+
+web 应用通常用于展示应用对象的信息或者在多个页面中展示对象。购物车可能在购物车页面显示购买商品，也可能在订单汇总界面显示购买商品。博客应用会在主页显示文章内容，以及在页面顶部征集评论时显示。也就是说在不同的模板中可能包含重复的代码片段。
+
+不过 Rails 为了消除这些重复代码使用了 partial 页面模板（简称 partials）。你可以将 partial 认为是一个子程序。在模板中可以多次调用它，不过需要将对象传送给它让其渲染。当 partial 模板完成渲染时，控制权将回到发起调用的模板手中。
+
+在 partial 模板内部看起来与其他模板没有什么区别。从外部来看还是有所不同。模板文件的名称必须以下划线开头，这种命名方式将 partial 模板与其他模板区别开来。
+
+例如，渲染博客内容的 partial 可能编写在 app/views/blog 的 \_article.html.erb 文件中。
+
+```html
+<div class="article">
+  <div class="articleheader">
+    <h3><%= article.title %></h3>
+  </div>
+  <div class="articlebody">
+    <%= article.body %>
+  </div>
+</div>
+```
+
+其他模板中通过 `render(partial:)` 调用。
+
+```html
+<%= render(partial: "article", object: @an_article) %>
+<h3>Add Comment</h3>
+...
+```
+
+`render()` 的 `:partial` 参数是被渲染的模板名称（不过不需要在开头使用下划线）。这个名称必须是有效的文件名以及有效的 Ruby 分隔符（所以 `a-b` 和 `20042501` 并还是有效的 partial 名字）。`:object` 参数可以定义传入 partial 模板中的对象。被传入的对象在 partial 模板中作为局部变量使用，并且对象名与模板名一致。在本例中，`@an_article` 对象将被传送给 partial 模板，而 partial 模板通过本地变量 `article` 访问它。这就是我们可以在 partial 模板中编写 `article.title` 的原因。
+
+通过向 `render()` 传递 `:locals` 参数可以传递其他局部变量。变量使用哈希形式表达一组变量名和变更值的键值对。
+
+```ruby
+render(partial: 'article',
+       object: @an_article,
+       locals: { authorized_by: session[:user_name]
+                 from_ip: request.remote_ip})
+```
 
 ### Partial 和集合
 
+应用常常需要显示格式化后的集合。博客需要显示一系列文章，以及其中的内容、作者、日期等等。商城需要显示每条分类的信息，包括图片、描述和价格等。
+
+`render()` 中的 `:collection` 参数要与 `:partial` 参数结合使用。`:partial` 参数可以定义格式化每一条数据的 partial，`:collection` 参数会对集合中的每个元素使用此模板。
+
+如果要使用前面我们定义的 `_article.html.erb` 显示一组文章，我们可以如下编写：
+
+```html
+<%= render(partial: "article", collection: @article_list) %>
+```
+
+在 partial 内部，`article` 变量将是集合中的当前文章，变量是在模板之后被命名的。而且 `article_counter` 变量表示当前文章在集合中的下标。
+
+`:spacer_template` 参数可指定在每个集合元素间渲染的模板。比如，view 可能包含下列内容：
+
+```html
+<%= render(partial: "animal"
+           collection: %w{ ant bee cat dog elk },
+           spacer_template: "spacer")
+%>
+```
+
+在提供的列表中使用 `_animal.html.erb` 渲染每个动物，在每个动物中使用 `_spacer.html.erb` 渲染。如果 `_animal.html.erb` 包含下列内容：
+
+```html
+<p>The animal is <%= animal %><p>
+```
+
+并且 `_spacer.html.erb` 包含下列内容：
+
+```html
+<hr/>
+```
+
+你会在显示看见动物列表中每个动物之间都存在一条线。
+
 ### 分享模板
+
+如果第一个参数或 `:partial` 参数是使用简单名字渲染，Rails 会认为目标模板在当前 controller 的 view 文件夹中。但是，如果名字中包含一至多个斜杠符，Rails 会认为最后的斜杠前的部分是文件夹名称，剩下的是模板名称。文件夹默认在 app/views 路径下。这种方式方便跨 controller 共享 partial 和子模板。
+
+Rails 中约定将共享 partial 存放于 app/views/shared 路径中。使用下面的声明共享 partial：
+
+```html
+<%= render("shared/header", locals: {title: @article.title) %>
+<%= render(partial: "shared/post", object: @article) %>
+...
+```
+
+在前面的例子中，`@article` 声明为模板中的 `post` 局部变量。
+
+### 布局的 Partial
+
+布局中的 partial 也可以被渲染，你可以在任何模板中通过 block 的方式应用布局模板。
+
+```html
+<%= render partial: "user, layout: "administrator" %>
+
+<%= render layout: "administrator do %>
+  #...
+<% end %>
+```
+
+partial 布局可以直接在 app/views 相应的 controller 路径下找到，并带有下划线前缀，比如 app/views/users/_administrator.html.erb。
 
 ### Partial 和 Controller
 
+使用 partial 不止是作为 view 模板。controller 也可以对其操作。partial 给 controller 提供了一项支持，它可以通过使用相同 partial 模板的界面生成片段。当你使用 Ajax 通过 controller 更新页面中的部分内容时这格外重要，你能够知道表格行或者更新用于适配相邻行的数据的格式。
+
+综合来看，partial 和布局提供了更有效率的方式保证应用的接口部分是可维护的。但可维护性只是其中一个特性，还要在使用这种方式时能够良好运行。
+
 ## 总结
+
+view 是 Rails 应用的外观，而且 Rails 对构建健壮、可维护的接口提供了大量的支持。
+
+我们从学习模板开始，Rails 支持四种类型的模板，分别是 ERB、Builder、CoffeeScript 和 SCSS。模板使我们返回 HTML、XML、CSS 和 JavaScript 更加容易。我们可以在 413 页讨论其他部分。
+
+然后是表单，它是用户与应用交互的主要方式。同时还学习了上传文件。
+
+接下来是辅助方法，它将复杂的逻辑隔离，使 view 专注于表现方面的事情。同时我们也研究了一些 Rails 提供了辅助方法，其中一些是格式化超链接文本的，这是用户与 HTML 页面交互的最终方式。
+
+我们最后学习了通过两种方式重构模板中的内容，使其得到重用。通过布局提取 view 的外部层级，并提供了统一的风格和观感。通过 partial 提取共用的内部组件，比如表单或表格。
+
+同时也了解了用户如果通过浏览器访问我们的 Rails 应用。接下来，要学习如何定义和维护存储数据的数据库 schema。
 
 ****
 
