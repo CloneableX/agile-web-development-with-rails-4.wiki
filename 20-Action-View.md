@@ -68,7 +68,7 @@ HTML 提供了许多元素、属性以及用于收集输入的属性值。虽然
 
 HTML 提供了许多方法收集表单数据。一些更常见的方法在下图中展示。要注意表单本身并不代表典型用法，通常我们只是使用其中的一部分方法收集数据。
 
-![Some of the common ways to enter data into forms](https://i.loli.net/2021/02/06/yTZNgMAelcH7S1u.png)
+[站外图片上传中...(image-1f37e4-1612763408673)]
 
 让我们看看生成表单的模板：
 
@@ -137,7 +137,7 @@ placeholder 是许多 HTML5 提供的微小但美观实用的特性之一。即�
 
 在下图中我们可以看到多个 model 的属性通过 controller 传递至 view 中，直到 HTML 页面中，最后再回到 model。model 对象也有 `name`、`country` 和 `password` 这些属性。模板可以通过辅助方法构建 HTML 表单，使用户能够编辑 model 中的数据。要注意表单字段的命名方式。比如，`country` 属性匹配 HTML 中命名为 `user[country]` 的输入域。
 
-![Models, controller, and views work together](https://i.loli.net/2021/02/06/aCdwhPmSeiv7Xrs.png)
+[站外图片上传中...(image-462432-1612763408674)]
 
 当用户提交表单时，原生的 POST 数据会传送给我们的应用。Rails 将从表单中提取字段并构建 `params` 哈希对象。简单些的数据（比如 `id` 字段，会由来自表单 action 的路由提取）是直接存储在哈希中。但如果参数名称被中括号包裹，Rails 会认为它是结构化数据中的一部分并通过构建哈希对象处理它。在哈希中，中括号里的字符串表示键。如果参数名出现在多个中括号中就重复此步骤。
 
@@ -282,7 +282,7 @@ end
 
 在模板中，图片标签将链接返回图片数据的 action。在下图中，我们可以看出 `get` 和 `show` action 是其中的核心。
 
-![Uploading a file](https://i.loli.net/2021/02/07/KEHoX7q9sDbBYf3.png)
+[站外图片上传中...(image-21296a-1612763408674)]
 
 ```html
 <!-- views/upload/show.html.erb -->
@@ -567,7 +567,7 @@ Rails 可以渲染内嵌了其他页面的页面。根据这个特性我们可�
 
 布局文件是按 controller 区分的。如果当前请求由 store controller 处理，Rails 默认会在 app/views/layouts 中查找名为 store 的布局文件（扩展名为 `.html.erb` 或 `.xml.builder`）。如果在 layouts 文件夹中创建了布局文件 application，它将影响所有没有定义布局的 controller。
 
-你可以在 controller 中使用 `layout` 声明重写。最简单的情况是向声明提供布局名称。下面的声明将为 store controller 中的 action 使用 `standard.html.erb` 或 `standard.xml.builder` 模板。在 app/views/layouts 路径下可找到布局文件。
+你可以在 controller 中使用 `layout` 声明重新定义。最简单的情况是向声明提供布局名称。下面的声明将为 store controller 中的 action 应用 `standard.html.erb` 或 `standard.xml.builder` 模板。在 app/views/layouts 路径下可找到布局文件。
 
 ```ruby
 class StoreController < ApplicationController
@@ -599,7 +599,7 @@ class StoreController < ApplicationController
     if Store.is_closed?
       "store_down"
     else
-      "standard“
+      "standard"
     end
   end
 end
@@ -619,7 +619,7 @@ end
 
 ### 向布局文件传递参数
 
-布局模板也可以访问普通模板能够使用的数据。而且普通模板中的实例变量也可以在布局模板中使用（因为常规模板是在布局模板被调用前渲染）。这些信息都可以在布局模板中用于参数化头或菜单。比如，布局文件中包含下列内容：
+布局模板也可以访问普通模板能够使用的数据。而且普通模板中的实例变量也可以在布局模板中使用（因为常规模板是在布局模板被调用前渲染）。这些信息都可以在布局模板中用于参数化头或菜单内容。比如，布局文件中包含下列内容：
 
 ```html
 <html>
@@ -652,7 +652,7 @@ end
 
 在每个常规模板中，向 `content_for` 提供一个在 block 中渲染的内容的名称。这段内容将存储于 Rails 中，并且还会构成由模板生成的输出结果。
 
-```html
+```erb
 <h1>Regular Template</h1>
 
 <% content_for(:sidebar) do %>
@@ -666,12 +666,12 @@ end
 <p>
   Here's the regular stuff that will appear on
   the page rendered by this template.
- </p>
+</p>
 ```
 
 接着在布局模板中通过 `yield :sidebar` 向页面的侧边栏引入 block 中的内容。
 
-```html
+```erb
 <!DOCTYPE ... >
 <html>
   <body>
@@ -699,7 +699,7 @@ web 应用通常用于展示应用对象的信息或者在多个页面中展示�
 
 例如，渲染博客内容的 partial 可能编写在 app/views/blog 的 \_article.html.erb 文件中。
 
-```html
+```erb
 <div class="article">
   <div class="articleheader">
     <h3><%= article.title %></h3>
@@ -712,15 +712,15 @@ web 应用通常用于展示应用对象的信息或者在多个页面中展示�
 
 其他模板中通过 `render(partial:)` 调用。
 
-```html
+```erb
 <%= render(partial: "article", object: @an_article) %>
 <h3>Add Comment</h3>
 ...
 ```
 
-`render()` 的 `:partial` 参数是被渲染的模板名称（不过不需要在开头使用下划线）。这个名称必须是有效的文件名以及有效的 Ruby 分隔符（所以 `a-b` 和 `20042501` 并还是有效的 partial 名字）。`:object` 参数可以定义传入 partial 模板中的对象。被传入的对象在 partial 模板中作为局部变量使用，并且对象名与模板名一致。在本例中，`@an_article` 对象将被传送给 partial 模板，而 partial 模板通过本地变量 `article` 访问它。这就是我们可以在 partial 模板中编写 `article.title` 的原因。
+`render()` 的 `:partial` 参数是被渲染的模板名称（不过不需要在开头使用下划线）。这个名称必须是有效的文件名以及有效的 Ruby 分隔符（所以 `a-b` 和 `20042501` 并不是有效的 partial 名字）。`:object` 参数可以定义传入 partial 模板中的对象。被传入的对象在 partial 模板中作为局部变量使用，并且对象名与模板名一致。在本例中，`@an_article` 对象将被传送给 partial 模板，而 partial 模板通过本地变量 `article` 访问它。这就是我们可以在 partial 模板中编写 `article.title` 的原因。
 
-通过向 `render()` 传递 `:locals` 参数可以传递其他局部变量。变量使用哈希形式表达一组变量名和变更值的键值对。
+通过向 `render()` 传递 `:locals` 参数可以传递其他局部变量。变量使用哈希形式表达一组变量名和变量值的键值对。
 
 ```ruby
 render(partial: 'article',
@@ -737,7 +737,7 @@ render(partial: 'article',
 
 如果要使用前面我们定义的 `_article.html.erb` 显示一组文章，我们可以如下编写：
 
-```html
+```erb
 <%= render(partial: "article", collection: @article_list) %>
 ```
 
@@ -745,7 +745,7 @@ render(partial: 'article',
 
 `:spacer_template` 参数可指定在每个集合元素间渲染的模板。比如，view 可能包含下列内容：
 
-```html
+```erb
 <%= render(partial: "animal"
            collection: %w{ ant bee cat dog elk },
            spacer_template: "spacer")
@@ -754,7 +754,7 @@ render(partial: 'article',
 
 在提供的列表中使用 `_animal.html.erb` 渲染每个动物，在每个动物中使用 `_spacer.html.erb` 渲染。如果 `_animal.html.erb` 包含下列内容：
 
-```html
+```erb
 <p>The animal is <%= animal %><p>
 ```
 
@@ -764,7 +764,7 @@ render(partial: 'article',
 <hr/>
 ```
 
-你会在显示看见动物列表中每个动物之间都存在一条线。
+你会在显示动物列表时每个动物之间都存在一条线。
 
 ### 分享模板
 
@@ -772,7 +772,7 @@ render(partial: 'article',
 
 Rails 中约定将共享 partial 存放于 app/views/shared 路径中。使用下面的声明共享 partial：
 
-```html
+```erb
 <%= render("shared/header", locals: {title: @article.title) %>
 <%= render(partial: "shared/post", object: @article) %>
 ...
