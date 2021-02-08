@@ -817,4 +817,3 @@ view 是 Rails 应用的外观，而且 Rails 对构建健壮、可维护的接�
 ****
 
 > 本文翻译自《Agile Web Development with Rails 4》，目的为学习所用，如有转载请注明出处。
- 
