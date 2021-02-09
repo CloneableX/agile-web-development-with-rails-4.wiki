@@ -225,29 +225,352 @@ end
 
 ## 管理表
 
+之前我们展示的是通过 migration 管理已经存在的名及它的字段。现在，我们要学习创建和删除表。
+
+```ruby
+class CreateOrderHistories < ActiveRecord::Migration
+  def change
+    create_table :order_histories do |t|
+      t.integer :order_id, null: false
+      t.text :notes
+
+      t.timesstamps
+    end
+  end
+end
+```
+
+`create_table()` 接收表名（要记住，表名是复数形式）和一个 block 作为参数。（它也有一些选填参数，我们稍后再学习）。block 中定义表的描述对象，也就是表的列定义。
+
+通常不需要使用 `drop_table()`，它只接收一个参数，就是需要被删除的表名。
+
+不同的表定义方法都大同小异，它们与前面我们使用的 `add_column` 方法相似，不同的是定义表的方法第一个参数是表名，block 内部的方法是合适的数据类型名称，这样可以有效地降低重复。
+
+对于新表我们不会定义 `id` 字段，因为 Rails 会为通过 migration 创建的表添加 `id` 主键。在 378 页会进行更深入的讨论。
+
+`timestamps` 方法会创建 `created_at` 和 `updated_at` 字段，并将它们设置为 `timestamp` 类型。所以我们不需要专门为某些表添加这些字段，这也佐证了 Rails 通过约定使最终的实现更加简便且保持一致。
+
 ### 创建表的参数
+
+`create_table` 的第二个参数你可以使用哈希对象。如果配置 `force: true`，migration 会在创建表前将同名表删除。如果你希望创建一个 migration 强制数据库保持明确的状态此参数将十分有用，当前它还有其他用途。
+
+`options: "xxxx"` 参数可以定义数据库级的参数。就如同添加在 `CREATE TABLE` 语法后小括号内的参数一样。SQLite 3 建表时并不是必须配置这些参数，但使用其他数据库时很可能会用到。例如，某些版本的 MySQL 允许你指定 `id` 字段的自增初始值。我们可以按如下代码定义 migration：
+
+```ruby
+create_table :tickets, options: "auto_increment = 10000" do |t|
+  t.text :description
+  t.timestamps
+end
+```
+
+migration 会在后台通过表描述生成 DLL，再对 MySQL 进行配置：
+
+```sql
+CREATE TABLE "tickets" (
+  "id" int(11) default null auto_increment primary key,
+  "description" text,
+  "created_at" datetime,
+  "updated_at" datetime
+) auto_increment = 10000;
+```
+
+在 MySQL 中使用 `:options` 参数时要格外小心。MySQL 的 Rails 适配器会设置默认值 `ENGINE=InnoDB`。这将使用通过 migration 创建的表默认使用 InnoDB 存储引擎。不过如果你重写了 `:options` 后，这个设置将失效，新表将使用数据库默认配置的引擎。有些情况你可能想通过配置参数 `ENGINE=InnoDB` 明确定义引擎。或许在使用 MySQL 时你希望延用 InnoDB，因为这个引擎可以提供事务支持。如果你在测试时默认使用带有事务的测试夹具，你应该在应用中会需要事务的支持。
 
 ### 重命名表
 
+如果重构时需要重命名变量和字段，有时也希望重命名表。migration 的 `rename_table()` 支持这种功能。
+
+```ruby
+class RenameOrderHistories < ActiveRecord::Migration
+  def change
+    rename_table :order_histories, :order_notes
+  end
+end
+```
+
+可以通过再次重命名的方式回滚此次修改。
+
 ### rename_table 的问题
+
+当通过 migration 重命名表时总会有些细微的问题。
+
+比如，以创建 `order_histories` 表的 migration 4 为例，并向其中植入数据。
+
+```ruby
+def up
+  create_table :orders_histories do |t|
+    t.integer :order_id, null: false
+    t.text :notes
+  end
+
+  order = Order.find :first
+  OrderHistory.create(order_id: order, notes: "test")
+end
+```
+
+稍后，我们将在 migration 7 中将 `order_histories` 重命名为 `order_notes`。此时 model `OrderHistory` 也将被重命名为 `OrderNote`。
+
+现在我们决定删除所有开发环境中的数据库并重新运行所有 migration。如果安排好此实行，migration 4 将抛出错误，因为应用中并没有 `OrderHistory` 类，所以 migration 的运行失败。
+
+有一个由 Tim Lucas 提出的解决方案，就是在 migration 中创建一个 migration 需要的模拟 model 类。比如按下面的代码编写，即使应用中没有 `OrderHistory`，migration 4 也可以正常运行。
+
+```ruby
+class CreateOrderHistories < ActiveRecord::Migration
+  class Order < ActiveRecord::Base; end
+  class OrderHistories < ActiveRecord::Base; end
+  def change
+    create_table :order_histories do |t|
+      t.integer :order_id, null: false
+      t.text :notes
+      t.timestamps
+    end
+    order = Order.find :first
+    OrderHistory.create(order: order_id, notes: "test")
+  end
+end
+```
+
+我们添加的 model 类并不包含其他的函数，只是创建了相应的骨架。
 
 ### 定义索引
 
+migration 可以（或者说应该）定义表的索引。比如，如果数据库中有大量订单数据时，通过用户名字查找订单将是较的方式。通过 `add_index()` 方法便可以添加下标。
+
+```ruby
+class AddCustomerNameIndexToOrders < ActiveRecord::Migration
+  def change
+    add_index :orders, :name
+  end
+end
+```
+
+如果我们向 `add_index` 提供参数 `unique: true` 将创建唯一索引，它会向索引列数据添加唯一性限制。
+
+默认索引名为 *index_table_on_column*。不过通过 `name: "somename"` 参数我们也可以自定义索引名。当添加索引时使用 `:name` 参数，在删除索引时就通过此索引名指定索引。
+
+我们也可以创建联合索引（也就是多个字段组合成的索引），不过需要向 `add_index` 提供一组字段的名字。但这种情况下只有第一个字段的名字才会用于命名索引。
+
+可通过 `remove_index()` 方法删除索引。
+
 ### 主键
+
+Rails 默认为每个表都设置了数字型的主键（通常字段名为 `id`），并且保证每条数据的主键值都是唯一的。
+
+不过我们需要重新描述它。
+
+如果不是每个表都拥有数字型主键 Rails 将无法像这样运转良好。关于主键字段的名字 Rails 并不挑剔。所以对于常规的 Rails 应用来说，我们都强烈建议使用默认流程，让 Rails 为数据库表创建 `id` 字段。
+
+如果打算冒险，也可以为主键字段设置不同的名字（不过依然使用递增整型数字）。我们可以在 `create_table` 方法中通过 `:primary_key` 参数设置主键名。
+
+```ruby
+create_table :tickets, primary_key: :number do |t|
+  t.text :description
+
+  t.timestamps
+end
+```
+
+例子中向表添加了 `number` 字段并将其设置为主键。
+
+下一步我们打算将主键设置为非数字类型。因为 Rails 开发者并不认为这是个好主意，所以 migration 不允许你如此操作（虽然并还是直接限制）。
 
 ### 无主键表
 
+有时我们需要定义一个无主键的表。最常用的例子是联合表，联合表的每个字段都是其他表的外键。通过 migration 创建联合表时，需要告知 Rails 不要自动添加 `id` 字段。
+
+```ruby
+create_table :authors_books, id: false do |t|
+  t.integer :author_id, null: false
+  t.integer :book_id,   null: false
+end
+```
+
+这个例子中可以考虑创建一个或多个索引，以此加速对 books 和 authors 的导航。
+
 ## Migration 优化
+
+许多 Rails 开发者都是使用 migration 的基本功能创建和维护数据库。不过无论何时更深入地了解 migration 都是有用的。本节将学习 migration 更高级的用法。
 
 ### 使用原生 SQL
 
+migration 提供了一种与数据库隔离的方式维护 schema。但如果 migration 没有能够满足你需求的方法时要怎么做呢？此时你需要直接使用数据库级别的代码。Rails 为此功能提供了两种方式。一种是类似 `add_column()` 方法的 `options`，另一种是 `execute()` 方法。
+
+当使用 `options` 或 `execute()` 时，migration 将与具体的数据库绑定，因为通过这两种方式提供的 SQL 都是数据库原生语法。
+
+最常见的例子就是在 migration 中添加子表的外键。
+
+我们可以通过按如下方式添加代码实现添加外键的功能：
+
+```ruby
+def foreign_key(from_table, from_column, to_table)
+  constraint_name = "fk_#{from_table}_#{to_table}"
+  execute %{
+    CREATE TRIGGER #{constriant_name}_insert
+    BEFORE INSERT ON #{from_table}
+    FOR EACH ROW BEGIN
+      SELECT
+        RAISE(ABORT, "constraint violation: #{constraint_name}")
+      WHERE
+        (SELECT id FROM #{to_table} WHERE
+        id = NEW.#{from_column}) IS NULL;
+    END;
+  }
+  execute %{
+    CREATE TRIGGER #{constraint_name}_update
+    BEFORE UPDATE ON #{from_table}
+    FOR EACH ROW BEGIN
+      SELECT
+        RAISE(ABORT, "constraint violation: #{constaint_name}")
+      WHERE
+        (SELECT id FROM #{from_table} WHERE
+          #{from_column} = OLD.id) IS NOT NULL;
+    END;
+  }
+end
+```
+
+在 migration 的 `up()` 方法中，我们可以这样调用上面的新方法：
+
+```ruby
+def up
+  create_table ... do
+  end
+  foreign_key(:line_items, :product_id, :products)
+  foreign_key(:line_items, :order_id, :orders)
+end
+```
+
+也许我们还想更进一步，将 `foreign_key()` 方法提取为公用方法，供所有的 migration 使用。为了达成此目的，可以在 lib 文件夹中创建一个 module 并添加 `foreign_key()` 方法。
+
+不过要将此方法处理为实例方法，而还是类方法。
+
+```ruby
+module MigrationHelpers
+  def foreign_key(from_table, from_column, to_table)
+    constraint_name = "fk_#{from_table}_#{to_table}"
+    execute %{
+      CREATE TRIGGER #{constriant_name}_insert
+      BEFORE INSERT ON #{from_table}
+      FOR EACH ROW BEGIN
+        SELECT
+          RAISE(ABORT, "constraint violation: #{constraint_name}")
+        WHERE
+          (SELECT id FROM #{to_table} WHERE
+          id = NEW.#{from_column}) IS NULL;
+      END;
+    }
+    execute %{
+      CREATE TRIGGER #{constraint_name}_update
+      BEFORE UPDATE ON #{from_table}
+      FOR EACH ROW BEGIN
+        SELECT
+          RAISE(ABORT, "constraint violation: #{constaint_name}")
+        WHERE
+          (SELECT id FROM #{from_table} WHERE
+            #{from_column} = OLD.id) IS NOT NULL;
+      END;
+    }
+  end
+end
+```
+
+接着只要在 migration 顶部添加如下代码即可使用上述方法：
+
+```ruby
+require "migration_helpers"
+class CreateLineItems < ActiveRecord::Migration
+  extend MigrationHelpers
+end
+```
+
+`require` 是向 migration 中引入 module，而 `extend` 是将 `MigrationHelpers` 中的方法引入 migration 中。通过这种技术可以共享 migration 的辅助方法。
+
+（如果你想更容易地实现这个功能，也可以使用别人已经开发好的插件）。
+
 ### 定制信息和基准
+
+尽管不确定是否是 migration 的高级用法，但在 migration 的高级用法中输出我们定义的信息和基准依然十分有用。通常我们使用 `say_with_time()` 方法。
+
+```ruby
+def up
+  say_with_time "Updating prices..." do
+    Person.all.each do |p|
+      p.update_attribute :price, p.lookup_master_price
+    end
+  end
+end
+```
+
+`say_with_time()` 会在 block 执行前打印接收的字符串参数，并在 block 结束时打印基准结果。
 
 ## 当 Migration 腐坏时
 
+migration 有时也会遇到一些问题。底层的 DDL 声明虽然可以更新 schema，但却没有事务。这并还是 Rails 的问题，毕竟许多数据库并不支持 `create table`、`alter table` 等 DDL 声明的回滚。
+
+让我们看看准备向数据库添加两个表的 migration：
+
+```ruby
+class ExampleMigration < ActiveRecord::Migration
+  def change
+    create_table :one do ...
+    end
+    create_table :two do ...
+    end
+  end
+end
+```
+
+通常来说 `up()` 方法中添加了两个表，在 `down()` 方法中都会将它们删除。
+
+但如果在创建第二表时出错会怎么样？数据库只会存在表 `one`，而不会存在表 `two`。虽然我们能够修复许多 migration 中的问题，但这个问题却不行，因为我们再次尝试运行时由于表 `one` 已经存在，所以依然会失败。
+
+我们可以尝试将 migration 回滚，但也会出现问题。因为原来的 migration 执行失败，数据库相应的 schema 版本号并不会更新，所以 Rails 无法回滚。
+
+不过我们可以手动删除表 `one`。但可能费力不讨好。我们的推荐是在当前环境中删除整个数据库，再重新创建并更新至最新版本。你不会有任何损失，而且也能保持 schema 的一致性。
+
+所有关于 migration 的讨论都会建议在生产环境使用时十分危险。我们还应该使用 migration 吗？我们无法下定论。如果在团队中有 DBA，这是 DBA 的活。如果由你操作，一定要评估好其中的风险。一旦你决定运行 migration，首先要将数据库备份。接着便可以在生产环境进入应用的文件夹中，执行 migration：
+
+`RAILS_ENV=production rake db:migrate`
+
+这是本书开头时已经发出过提醒，如果数据被删除我们不会承担责任。
+
 ## Migration 外的 Schema 操作
 
+本章讲解的所有 migration 方法都可以作为 Active Record 连接对象的方法，所以也可以在 model、view 和 controller 中访问。
+
+比如，`orders` 表在 `city` 字段拥有索引，但你还是发现了相关耗时较长的报告。虽然在应用中此索引并不是时时都需要，但经过测试还是发现了维护此索引时会明显变慢。
+
+接着，我们将编写一个方法创建索引，然后运行代码，再将索引删除。它应该是 model 对象中的私有方法，也可以在一个库中实现。
+
+```ruby
+def run_with_index(*columns)
+  connection.add_index(:orders, *columns)
+  begin
+    yield
+  ensure
+    connection.remove_index(:orders, *columns)
+  end
+end
+```
+
+model 中的收集分析方法可以如下编写：
+
+```ruby
+def get_city_statistics
+  run_with_index(:city) do
+    # .. calculate stats
+  end
+end
+```
+
 ## 总结
+
+虽然我们已经在 Depot 的开发阶段亲自体验过 migration 的使用，但我们还是在本章中学习了 migration 的基本思想和管理数据库 schema 的方法。
+
+在本章中你已经学习了如何创建、重命名、删除字段和表，甚至还有关于自定义 SQL 的知识，所有的方法都可重复使用。
+
+此时我们已经 Rails 的整体知识。接下来的少量章节将更加深入。我们要了解如何拆解 Rails，然后将其组装还原。其中的第一步就是教你如何选择 Rails 类，以及在 web 服务器外部使用方法。
+
 ****
 
 > 本文翻译自《Agile Web Development with Rails 4》，目的为学习所用，如有转载请注明出处。
