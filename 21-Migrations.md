@@ -225,7 +225,7 @@ end
 
 ## 管理表
 
-之前我们展示的是通过 migration 管理已经存在的名及它的字段。现在，我们要学习创建和删除表。
+之前我们展示的是通过 migration 管理已经存在的表及它的字段。现在，我们要学习创建和删除表。
 
 ```ruby
 class CreateOrderHistories < ActiveRecord::Migration
@@ -274,7 +274,7 @@ CREATE TABLE "tickets" (
 ) auto_increment = 10000;
 ```
 
-在 MySQL 中使用 `:options` 参数时要格外小心。MySQL 的 Rails 适配器会设置默认值 `ENGINE=InnoDB`。这将使用通过 migration 创建的表默认使用 InnoDB 存储引擎。不过如果你重写了 `:options` 后，这个设置将失效，新表将使用数据库默认配置的引擎。有些情况你可能想通过配置参数 `ENGINE=InnoDB` 明确定义引擎。或许在使用 MySQL 时你希望延用 InnoDB，因为这个引擎可以提供事务支持。如果你在测试时默认使用带有事务的测试夹具，你应该在应用中会需要事务的支持。
+在 MySQL 中使用 `:options` 参数时要格外小心。MySQL 的 Rails 适配器会设置默认值 `ENGINE=InnoDB`。这将使通过 migration 创建的表默认使用 InnoDB 存储引擎。不过如果你重写了 `:options` 后，这个设置将失效，新表将使用数据库默认配置的引擎。有时你可能想通过配置参数 `ENGINE=InnoDB` 明确定义引擎。或许在使用 MySQL 时你希望延用 InnoDB，因为这个引擎可以提供事务支持。如果你在测试时默认使用带有事务的测试夹具，你应该在应用中会需要事务的支持。
 
 ### 重命名表
 
@@ -310,7 +310,7 @@ end
 
 稍后，我们将在 migration 7 中将 `order_histories` 重命名为 `order_notes`。此时 model `OrderHistory` 也将被重命名为 `OrderNote`。
 
-现在我们决定删除所有开发环境中的数据库并重新运行所有 migration。如果安排好此实行，migration 4 将抛出错误，因为应用中并没有 `OrderHistory` 类，所以 migration 的运行失败。
+现在我们决定删除所有开发环境中的数据库并重新运行所有 migration。如果按安排实行，migration 4 将抛出错误，因为应用中并没有 `OrderHistory` 类，所以 migration 的运行失败。
 
 有一个由 Tim Lucas 提出的解决方案，就是在 migration 中创建一个 migration 需要的模拟 model 类。比如按下面的代码编写，即使应用中没有 `OrderHistory`，migration 4 也可以正常运行。
 
@@ -334,7 +334,7 @@ end
 
 ### 定义索引
 
-migration 可以（或者说应该）定义表的索引。比如，如果数据库中有大量订单数据时，通过用户名字查找订单将是较的方式。通过 `add_index()` 方法便可以添加下标。
+migration 可以（或者说应该）定义表的索引。比如，如果数据库中有大量订单数据时，通过用户名字查找订单将是较常用的方式。通过 `add_index()` 方法便可以添加下标。
 
 ```ruby
 class AddCustomerNameIndexToOrders < ActiveRecord::Migration
@@ -385,7 +385,7 @@ create_table :authors_books, id: false do |t|
 end
 ```
 
-这个例子中可以考虑创建一个或多个索引，以此加速对 books 和 authors 的导航。
+这个例子中可以考虑创建一个或多个索引，以此加速关联 books 和 authors 。
 
 ## Migration 优化
 
@@ -442,7 +442,7 @@ end
 
 也许我们还想更进一步，将 `foreign_key()` 方法提取为公用方法，供所有的 migration 使用。为了达成此目的，可以在 lib 文件夹中创建一个 module 并添加 `foreign_key()` 方法。
 
-不过要将此方法处理为实例方法，而还是类方法。
+不过要将此方法处理为实例方法，而不是类方法。
 
 ```ruby
 module MigrationHelpers
@@ -487,9 +487,9 @@ end
 
 （如果你想更容易地实现这个功能，也可以使用别人已经开发好的插件）。
 
-### 定制信息和基准
+### 定制信息和基准数据
 
-尽管不确定是否是 migration 的高级用法，但在 migration 的高级用法中输出我们定义的信息和基准依然十分有用。通常我们使用 `say_with_time()` 方法。
+尽管不确定是否是 migration 的高级用法，但在 migration 的高级用法中输出我们定义的信息和基准数据依然十分有用。通常我们使用 `say_with_time()` 方法。
 
 ```ruby
 def up
@@ -505,7 +505,7 @@ end
 
 ## 当 Migration 腐坏时
 
-migration 有时也会遇到一些问题。底层的 DDL 声明虽然可以更新 schema，但却没有事务。这并还是 Rails 的问题，毕竟许多数据库并不支持 `create table`、`alter table` 等 DDL 声明的回滚。
+migration 有时也会遇到一些问题。底层的 DDL 声明虽然可以更新 schema，但却没有事务。这并不是 Rails 的问题，毕竟许多数据库并不支持 `create table`、`alter table` 等 DDL 声明的回滚。
 
 让我们看看准备向数据库添加两个表的 migration：
 
@@ -522,25 +522,25 @@ end
 
 通常来说 `up()` 方法中添加了两个表，在 `down()` 方法中都会将它们删除。
 
-但如果在创建第二表时出错会怎么样？数据库只会存在表 `one`，而不会存在表 `two`。虽然我们能够修复许多 migration 中的问题，但这个问题却不行，因为我们再次尝试运行时由于表 `one` 已经存在，所以依然会失败。
+但如果在创建第二个表时出错会怎么样？数据库只会存在表 `one`，而不会存在表 `two`。虽然我们能够修复许多 migration 中的问题，但这个问题却不行，因为我们再次尝试运行时由于表 `one` 已经存在，所以依然会失败。
 
 我们可以尝试将 migration 回滚，但也会出现问题。因为原来的 migration 执行失败，数据库相应的 schema 版本号并不会更新，所以 Rails 无法回滚。
 
 不过我们可以手动删除表 `one`。但可能费力不讨好。我们的推荐是在当前环境中删除整个数据库，再重新创建并更新至最新版本。你不会有任何损失，而且也能保持 schema 的一致性。
 
-所有关于 migration 的讨论都会建议在生产环境使用时十分危险。我们还应该使用 migration 吗？我们无法下定论。如果在团队中有 DBA，这是 DBA 的活。如果由你操作，一定要评估好其中的风险。一旦你决定运行 migration，首先要将数据库备份。接着便可以在生产环境进入应用的文件夹中，执行 migration：
+所有关于 migration 的讨论都说在生产环境使用时十分危险。我们还应该使用 migration 吗？我们无法下定论。如果在团队中有 DBA，这是 DBA 的活。如果由你操作，一定要评估好其中的风险。一旦你决定运行 migration，首先要将数据库备份。接着便可以在生产环境进入应用的文件夹，执行 migration：
 
 `RAILS_ENV=production rake db:migrate`
 
-这是本书开头时已经发出过提醒，如果数据被删除我们不会承担责任。
+本书开头时已经发出过提醒，如果数据被删除我们不会承担责任。
 
 ## Migration 外的 Schema 操作
 
 本章讲解的所有 migration 方法都可以作为 Active Record 连接对象的方法，所以也可以在 model、view 和 controller 中访问。
 
-比如，`orders` 表在 `city` 字段拥有索引，但你还是发现了相关耗时较长的报告。虽然在应用中此索引并不是时时都需要，但经过测试还是发现了维护此索引时会明显变慢。
+比如，`orders` 表在 `city` 字段拥有索引，但你还是发现了相关耗时较长的报告。虽然在应用中此索引并不是时时都需要，但需要经过测试表明维护此索引时会明显变慢。
 
-接着，我们将编写一个方法创建索引，然后运行代码，再将索引删除。它应该是 model 对象中的私有方法，也可以在一个库中实现。
+接着，我们将编写一个方法创建索引，然后运行代码，再将索引删除。它应该是 model 对象中的私有方法，也可以在库中实现。
 
 ```ruby
 def run_with_index(*columns)
@@ -569,7 +569,7 @@ end
 
 在本章中你已经学习了如何创建、重命名、删除字段和表，甚至还有关于自定义 SQL 的知识，所有的方法都可重复使用。
 
-此时我们已经 Rails 的整体知识。接下来的少量章节将更加深入。我们要了解如何拆解 Rails，然后将其组装还原。其中的第一步就是教你如何选择 Rails 类，以及在 web 服务器外部使用方法。
+此时我们已经学习了 Rails 的整体知识。接下来的少量章节将更加深入。我们要了解如何拆解 Rails，然后将其组装还原。其中的第一步就是教你如何选择 Rails 类，以及在 web 服务器外部使用方法。
 
 ****
 
