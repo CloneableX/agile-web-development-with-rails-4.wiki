@@ -345,7 +345,7 @@ end
 
 下图就是通过浏览器查看到的结果。
 
-[站外图片上传中...(image-b941d4-1612948521413)]
+![A minimal, but workable, product listing](https://upload-images.jianshu.io/upload_images/16871983-fdb7e2579382ab17.png?imageMogr2/auto-orient/strip%7CimageView2/2/w/1240)
 
 原生 Rack 应用与 Rails 相比的劣势是我们要处理更多 Rack 相关代码，而优势是可以避免 Rails 再进行一层处理，所以单位时间内可以处理更多的请求。
 
@@ -366,7 +366,7 @@ Rake 通常是被认为是理所当然的程序。它用于使任务自动化，
 
 `db:setup` 就是一个实例。要查看其中包含哪些子任务可以通过 `--trace` 和 `--dry-run` 参数。
 
-[站外图片上传中...(image-f655c9-1612948521413)]
+![trace subtasks](https://upload-images.jianshu.io/upload_images/16871983-f01e2905604a114f.png?imageMogr2/auto-orient/strip%7CimageView2/2/w/1240)
 
 按照正确的顺序执行正确的步骤是重复部署的要点，这也是 240 页时使用特殊任务的原因。
 
