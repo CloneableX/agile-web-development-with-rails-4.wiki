@@ -243,7 +243,7 @@ end
     <p id="notice"><%= flash[:alert] %></p>
   <% end %>
 
-  <% form_tag do %>
+  <%= form_tag do %>
     <fieldset>
       <legend>Please Log In</legend>
       <div>
